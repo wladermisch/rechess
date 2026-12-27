@@ -1,6 +1,8 @@
 // Only one offscreen document may exist; simultaneous requests share one creation
-let creating = null;
+let creating = null, closing = null, ensured = 0;
 async function ensureOffscreen() {
+  ensured = Date.now();
+  if (closing) await closing;
   const url = chrome.runtime.getURL("offscreen.html");
   const ctx = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"], documentUrls: [url] });
   if (ctx.length && !creating) return;
@@ -10,6 +12,13 @@ async function ensureOffscreen() {
     justification: "Stockfish engine (WebAssembly workers) for local game analysis",
   }).finally(() => (creating = null));
   await creating;
+}
+
+// offscreen.js reports that nobody has used it for a minute: closing it frees its memory. Not when it was just asked for.
+async function closeOffscreen() {
+  if (creating || closing || Date.now() - ensured < 10000) return;
+  closing = chrome.offscreen.closeDocument().catch(() => {}).finally(() => (closing = null));
+  await closing;
 }
 
 // The content script may only load what it needs: a game and the public monthly archives
@@ -26,6 +35,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || sender.id !== chrome.runtime.id) return;
   const answer = (p) => { p.then((data) => sendResponse({ ok: true, data }), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) })); return true; };
   if (msg.type === "ensure-offscreen") return answer(ensureOffscreen());
+  if (msg.type === "offscreen-idle") { closeOffscreen(); return; }
   if (msg.type === "fetch-json") return answer(fetchJson(msg.url));
   if (msg.type === "open-dashboard") return answer(openDashboard().then(() => true));
 });

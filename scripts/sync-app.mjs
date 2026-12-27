@@ -1,5 +1,7 @@
 // Copies the shared code from the extension into the web app (docs/app).
-// Run after changing extension/core.js, i18n.js, locales/de.js, lib/*, dashboard.*:  node scripts/sync-app.mjs
+// and gives the offline cache (docs/app/sw.js) a version made from the contents of its files.
+// Run after every change in extension/ or docs/app/:  node scripts/sync-app.mjs
+import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,3 +32,11 @@ let html = ext("dashboard.html")
   .replace('<link rel="stylesheet" href="dashboard.css">', '<link rel="preload" href="../fonts/display.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="preload" href="../fonts/body.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="dashboard.css">'); // the fonts start loading before the styles ask for them
 writeFileSync(join(root, "docs", "app", "dash.html"), html);
 console.log("generated dash.html, dashboard.css");
+// The version of the offline cache: a hash of every file it holds and of the worker itself (line endings don't count)
+const swPath = join(root, "docs", "app", "sw.js"), sw = readFileSync(swPath, "utf8"), LINE = /const VERSION = "[^"]*";/;
+const list = new Function(/const FILES = \[[\s\S]*?\n\];/.exec(sw)[0] + /const MAIA = \[.*\];/.exec(sw)[0] + "return [...FILES, ...MAIA];")();
+const h = createHash("sha256").update(sw.replace(LINE, "").replaceAll("\r", ""));
+for (const f of list) if (f !== "./") h.update(f).update(readFileSync(join(root, "docs", "app", f)).toString("latin1").replaceAll("\r", ""), "latin1");
+const version = "kibitz-app-" + h.digest("hex").slice(0, 10);
+writeFileSync(swPath, sw.replace(LINE, `const VERSION = "${version}";`));
+console.log("offline cache", version);

@@ -1576,5 +1576,9 @@
     });
   });
 
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  // a little later: the offline copy (with the engine, 1.2 MB) must not compete with the first page load
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    const reg = () => setTimeout(() => navigator.serviceWorker.register("sw.js").catch(() => {}), 2000);
+    if (document.readyState === "complete") reg(); else window.addEventListener("load", reg, { once: true });
+  }
 })();

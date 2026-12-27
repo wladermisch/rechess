@@ -1,6 +1,12 @@
 ﻿# Changelog
 
 ## Unreleased
+- Reviews of a game on chess.com start sooner: the moves come from chess.com's first answer instead of searching up to six monthly archives, and the engine starts while the game is still loading.
+- Phone app: the page shows at once instead of waiting for the analyses of the dashboard and the extension. Coming back to it loads only the newest months; older ones are kept and checked once a day or with the refresh button.
+- Openings are looked up once per game, and the position cache drops the positions not used for the longest time, so common openings stay in it.
+- Less load: the chess library is a third of its size, Lichess pages no longer load the whole language file, and the extension closes its engine page after a minute without use.
+- Web app: the offline copy is made after the first page load, its version is set automatically (scripts/sync-app.mjs), and files are no longer asked for again on every visit.
+- Removed unused texts, styles and images.
 - Faster analysis: the engine search per position has a ceiling (3 million nodes at depth 14, more for deeper settings). About one position in a hundred used to take 25 to 70 times as long as the others and held the game at "53 / 54"; all other positions are searched as before.
 - After the extension was updated or reloaded, "Review" on an open chess.com tab reloads the page and starts the review, instead of failing with "Extension context invalidated".
 - New logo: a pawn inside a rewind arrow, for going through your game again. Extension icons, website, phone app and the buttons on chess.com and Lichess use it; one indigo accent everywhere.

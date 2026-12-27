@@ -63,8 +63,6 @@
         "https://lichess.org/*"
       ],
       "js": [
-        "i18n.js",
-        "locales/de.js",
         "lichess.js"
       ],
       "run_at": "document_idle"

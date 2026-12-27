@@ -1,6 +1,6 @@
 // Tiny i18n layer. Source strings are English and double as keys.
 // Add a language: copy locales/de.js to locales/<code>.js, translate the values,
-// and list the file in manifest.json (content_scripts) and dashboard.html.
+// and list the file in manifest.json (content_scripts) and dashboard.html; lichess.js has its one text itself.
 (() => {
   const LOCALES = (window.KB_LOCALES = window.KB_LOCALES || {});
   LOCALES.en = LOCALES.en || { _name: "English", _locale: "en-GB" };

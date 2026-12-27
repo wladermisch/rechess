@@ -1,6 +1,7 @@
 ﻿# Changelog
 
 ## Unreleased
+- Web app and training: special moves are animated on the board. With a brilliant move the piece lifts off and slams down, with a shock wave and sparks; great moves light up their square, blunders shake. Off when the system asks for reduced motion.
 - Fixed: the page of another player showed no games, and its search and filters did nothing, after "Games" or the overview had been open.
 - Less work in the background: open dashboards no longer reload everything each time a chess.com or Lichess page is opened, the phone app no longer reads every saved analysis just to know which games have one, and stepping through your own line no longer reads and writes the position cache on every move.
 - Code tidied: shared helpers instead of copies, unused parts removed; the web page's script list is made from the extension's (scripts/sync-app.mjs).

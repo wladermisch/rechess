@@ -112,8 +112,8 @@
       flipped: false, pieces: new Map(), sel: null, targets: [], last: [], badge: null, hint: null, arrows: [], marks: {}, drag: null, ar: null, hintSq: null, mate: null,
     };
     host.classList.add("kbb");
-    host.innerHTML = '<div class="kbb-sq"></div><div class="kbb-hl"></div><div class="kbb-pc"></div><svg class="kbb-ov" viewBox="0 0 80 80" aria-hidden="true"></svg>';
-    const L = { sq: host.querySelector(".kbb-sq"), hl: host.querySelector(".kbb-hl"), pc: host.querySelector(".kbb-pc"), ov: host.querySelector(".kbb-ov") };
+    host.innerHTML = '<div class="kbb-sq"></div><div class="kbb-hl"></div><div class="kbb-fx"></div><div class="kbb-pc"></div><div class="kbb-fx"></div><svg class="kbb-ov" viewBox="0 0 80 80" aria-hidden="true"></svg>';
+    const L = { sq: host.querySelector(".kbb-sq"), hl: host.querySelector(".kbb-hl"), pc: host.querySelector(".kbb-pc"), ov: host.querySelector(".kbb-ov"), fx: host.querySelectorAll(".kbb-fx") }; // fx: effects under and over the pieces
 
     const rc = (sq) => { const f = FILES.indexOf(sq[0]), r = +sq[1] - 1; return [B.flipped ? 7 - f : f, B.flipped ? r : 7 - r]; };
     const pos = (sq) => { const [c, r] = rc(sq); return [c * 12.5, r * 12.5]; };
@@ -142,7 +142,7 @@
       if (B.hintSq) h += box(B.hintSq, "hintsq");
       if (B.sel) h += box(B.sel, "sel");
       B.targets.forEach((q) => (h += box(q, B.pieces.has(q) ? "cap" : "dot")));
-      if (B.badge) { const [x, y] = pos(B.badge.sq); h += `<div class="kbb-badge" style="left:${x + 8}%;top:${y - 2}%;background:${B.badge.col}">${B.badge.sym}</div>`; }
+      if (B.badge) { const [x, y] = pos(B.badge.sq); h += `<div class="kbb-badge${B.pop ? " pop" : ""}" style="left:${x + 8}%;top:${y - 2}%;background:${B.badge.col}${B.pop ? `;animation-delay:${Math.round(B.pop - performance.now())}ms` : ""}">${B.badge.sym}</div>`; }
       if (B.mate) { // checkmate: a red glow and "#" on the mated king, a crown on the winner
         const [lx, ly] = pos(B.mate.loser), [wx, wy] = pos(B.mate.winner);
         h += `<div class="kbb-matesq" style="left:${lx}%;top:${ly}%"></div><div class="kbb-mate" style="left:${lx + 8}%;top:${ly - 2}%">#</div>`;
@@ -180,7 +180,63 @@
       place(el, sq, false); L.pc.appendChild(el); B.pieces.set(sq, el);
     }
 
+    // ----- effects for special moves -----
+    // up: how far the piece is lifted before it lands, rings: shock waves, sparks, push: the neighbours are knocked aside, shake: the whole board
+    const FX = {
+      brilliant: { up: 1.55, land: 300, rings: 2, sparks: 14, push: 9, shake: 1 },
+      great: { up: 1.28, land: 210, rings: 1, sparks: 6 },
+      tricky: { up: 1.28, land: 210, rings: 1 },
+      best: { up: 1.1, land: 120 },
+      blunder: { land: 0, wobble: 9 }, miss: { land: 0, wobble: 5 }, mistake: { land: 0, wobble: 5 },
+    };
+    let fxRun = [], fxEnd = 0;
+    function stopFx() { // the next move must not wait for an effect
+      if (!fxRun.length) return;
+      clearTimeout(fxEnd); fxRun.forEach((a) => a.cancel()); fxRun = []; B.pop = 0;
+      L.fx.forEach((l) => (l.innerHTML = ""));
+      B.pieces.forEach((el) => el.classList.remove("fxup"));
+    }
+    // plays the effect of the class "cls" on the move that has just arrived on "sq" (call it after setBadge)
+    B.celebrate = (sq, cls, col) => {
+      stopFx();
+      const f = FX[cls], el = B.pieces.get(sq);
+      if (!f || !el || !el.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const start = 170, hit = start + f.land, [x, y] = pos(sq), at0 = el.style.transform; // start: the piece has finished sliding
+      const run = (node, frames, o2) => { const a = node.animate(frames, o2); fxRun.push(a); };
+      const tile = (inner) => `<div class="fx" style="left:${x}%;top:${y}%;--c:${col};--hit:${hit}ms">${inner}</div>`;
+      if (f.up) {
+        el.classList.add("fxup");
+        run(el, [
+          { transform: `${at0} scale(1)`, easing: "cubic-bezier(.2,.8,.4,1)" },
+          { transform: `${at0} scale(${f.up})`, offset: 0.36, easing: "cubic-bezier(.7,0,1,.6)" },
+          { transform: `${at0} scale(${1 - (f.up - 1) * 0.28})`, offset: 0.6, easing: "ease-out" },
+          { transform: `${at0} scale(${1 + (f.up - 1) * 0.12})`, offset: 0.8 },
+          { transform: `${at0} scale(1)` },
+        ], { delay: start, duration: f.land / 0.6 });
+      } else {
+        const w = f.wobble;
+        run(el, [0, -w, w, -w * 0.6, w * 0.4, 0].map((v) => ({ translate: `${v}% 0` })), { delay: start, duration: 380 });
+      }
+      L.fx[0].innerHTML = tile(`<i class="fx-tile${f.rings ? " shine" : ""}"></i>`);
+      if (f.rings) {
+        let h = "";
+        for (let i = 0; i < f.rings; i++) h += `<i class="fx-ring" style="--n:${i};--big:${f.push ? 4.2 : 2.4}"></i>`;
+        for (let i = 0; i < (f.sparks || 0); i++) h += `<i class="fx-spark" style="--a:${Math.round((360 / f.sparks) * i + (i % 3) * 7)}deg;--d:${(f.push ? 150 : 95) + (i % 4) * 22}%"><b></b></i>`;
+        L.fx[1].innerHTML = tile(h);
+      }
+      if (f.push) B.pieces.forEach((p, q) => {
+        const [px, py] = pos(q), dx = (px - x) / 12.5, dy = (py - y) / 12.5, d = Math.hypot(dx, dy);
+        if (!d || d > 2.3) return;
+        const k = f.push / (d * d);
+        run(p, [{ translate: "0 0", easing: "ease-out" }, { translate: `${dx * k}% ${dy * k}%`, offset: 0.25, easing: "ease-in-out" }, { translate: "0 0" }], { delay: hit + (d - 1) * 40, duration: 380 });
+      });
+      if (f.shake) run(host, ["0 0", "0 .7%", "-.4% -.45%", ".3% .25%", "0 0"].map((v) => ({ translate: v })), { delay: hit, duration: 260 });
+      B.pop = performance.now() + hit; drawHl(); // the symbol lands together with the piece, also if the board is drawn again meanwhile
+      fxEnd = setTimeout(stopFx, hit + 1000);
+    };
+
     B.setPosition = (fen) => {
+      stopFx();
       L.pc.innerHTML = ""; B.pieces.clear();
       fen.split(" ")[0].split("/").forEach((row, i) => {
         let f = 0;
@@ -193,12 +249,13 @@
       drawHl(); drawOv();
     };
     B.setFlipped = (f, anim) => { // anim: the pieces glide to their new squares
-      B.flipped = !!f; drawSquares();
+      stopFx(); B.flipped = !!f; drawSquares();
       B.pieces.forEach((el, sq) => { place(el, sq, !!anim); if (anim) el.classList.add("flip"); });
       if (anim) setTimeout(() => B.pieces.forEach((el) => el.classList.remove("flip")), 420);
       drawHl(); drawOv();
     };
     B.applyMove = (mv, animate = true) => {
+      stopFx();
       const drop = (sq) => { const el = B.pieces.get(sq); if (el) { B.pieces.delete(sq); el.classList.add("gone"); setTimeout(() => el.remove(), 220); } };
       if (mv.flags.includes("e")) drop(mv.to[0] + mv.from[1]); else if (B.pieces.has(mv.to)) drop(mv.to);
       if (mv.flags.includes("k") || mv.flags.includes("q")) {
@@ -215,6 +272,7 @@
     };
     // Takes a move back with an animation. The promise resolves when the piece has arrived.
     B.undoMove = (mv) => {
+      stopFx();
       const el = B.pieces.get(mv.to), foe = mv.color === "w" ? "b" : "w";
       B.sel = null; B.targets = []; B.last = []; B.badge = null; B.hint = null; B.hintSq = null; unmate();
       if (el) {
@@ -252,7 +310,7 @@
     B.setHintSquare = (sq) => { B.hintSq = sq; drawHl(); };
     B.clearMarks = () => { B.arrows = []; B.marks = {}; drawHl(); drawOv(); };
     B.select = (sq) => { B.sel = sq; B.targets = sq && o.legal ? o.legal(sq) : []; drawHl(); };
-    B.destroy = () => { off.abort(); boards.delete(B); if (B.drag) B.drag.ghost.remove(); host.innerHTML = ""; host.classList.remove("kbb"); };
+    B.destroy = () => { stopFx(); off.abort(); boards.delete(B); if (B.drag) B.drag.ghost.remove(); host.innerHTML = ""; host.classList.remove("kbb"); };
 
     // ----- interaction -----
     const colorOf = (e) => (e.shiftKey ? "#fa412d" : e.ctrlKey || e.altKey ? "#f7c631" : "#81b64c");

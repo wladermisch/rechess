@@ -337,7 +337,7 @@ window.KBTraining = (() => {
     const play = (mv, animate = true) => { board.applyMove(mv, animate); KBBoard.sound(KBBoard.sndFor(mv, T.ch.inCheck())); };
 
     const paintStreak = () => { const s = streak(); $("#trStreak").innerHTML = `${flame(s)} ${nDays(s.cur)}`; };
-    const mark = (e) => board.setBadge(e.mv.to, CLS[e.cls].sym, CLS[e.cls].col);
+    const mark = (e, fx = true) => { const c = CLS[e.cls]; board.setBadge(e.mv.to, c.sym, c.col); if (fx) board.celebrate(e.mv.to, e.cls, c.col); };
     const isWeak = (e) => BAD.includes(e.cls) || e.cls === "inaccuracy";
     async function loadJob() {
       const job = T.jobs[T.i], id = ++run;
@@ -445,7 +445,7 @@ window.KBTraining = (() => {
     }
     async function lineAgain() {
       const f = T && T.fail; if (!f || T.state !== "fail" || f.playing) return;
-      await hideLine(f); mark(f); board.setLast(f.mv.from, f.mv.to); showLine(f);
+      await hideLine(f); mark(f, false); board.setLast(f.mv.from, f.mv.to); showLine(f);
     }
     async function opponent(id, uci, wait = 600) {
       T.state = "wait"; panel(); await sleep(wait); if (!alive(id)) return false;

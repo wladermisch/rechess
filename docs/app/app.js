@@ -1032,7 +1032,7 @@
     const from = V.ply;
     V.ply = Math.max(0, Math.min(V.rec.moves.length, p));
     const step = V.ply - from;
-    renderBoard(Math.abs(step) === 1 ? step : 0, anim); renderInfo();
+    renderBoard(Math.abs(step) === 1 ? step : 0, anim); if (step > 0 || step < -1) celebrate(); renderInfo(); // also after a jump, not when going one move back
     if (Math.abs(step) === 1) { const m = V.rec.moves[step > 0 ? V.ply - 1 : from - 1]; KBBoard.sound(KBBoard.sndFor(m, /[+#]/.test(m.san))); }
   }
   // ---------- Board (board.js, shared with Training) ----------
@@ -1073,6 +1073,11 @@
     boardOf = rec;
     renderDecor();
     fitDesk(); // cheap, and right after the review appears the first measurement can come too early
+  }
+  // the effect of a special move (brilliant, great ...) on the board
+  function celebrate() {
+    const s = view();
+    if (s.mv && CLS[s.cls]) BOARD.celebrate(s.mv.to, s.cls, CLS[s.cls].col);
   }
   // last move, symbol, green arrow and yellow idea arrows of the position on the board
   function renderDecor() {
@@ -1121,7 +1126,7 @@
     else if (d) BOARD.setPosition(vr.fens[i]);
     if (Math.abs(d) === 1) { const m = vr.moves[d > 0 ? i - 1 : i]; KBBoard.sound(KBBoard.sndFor(m, /[+#]/.test(m.san))); }
     if (i === 0) V.vr = null; // back at the game position
-    renderDecor(); renderInfo();
+    renderDecor(); if (d > 0) celebrate(); renderInfo();
   }
   const stepPrev = () => (V.vr ? goVar(V.vr.i - 1) : go(V.ply - 1));
   const stepNext = () => (V.vr ? goVar(V.vr.i + 1) : go(V.ply + 1));
@@ -1144,8 +1149,9 @@
         }
         if (vr.fens[k] !== fen) { k--; continue; } // the line was changed meanwhile: look at this place again
         vr.pos[k] = p;
+        const had = vr.cls[vr.i - 1];
         classifyVar(vr);
-        if (V && V.vr === vr) { renderDecor(); renderInfo(); }
+        if (V && V.vr === vr) { renderDecor(); if (!had) celebrate(); renderInfo(); } // your own move has just got its symbol
       }
     } catch { if (V && V.vr === vr) toast(t("The analysis failed.")); }
     finally { vr.busy = false; }

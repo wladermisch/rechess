@@ -1,6 +1,6 @@
 // Offline shell for the Rechess web app. VERSION is made from the contents of the files below by scripts/sync-app.mjs:
 // run it after every change in docs/app, otherwise browsers keep the old files.
-const VERSION = "kibitz-app-7e926aa56b";
+const VERSION = "kibitz-app-a6adca3e8b";
 const FILES = [
   "./", "index.html", "app.css", "app.js", "early.js", "web-engine.js", "engines.js", "board.js", "puzzles.js", "lessons.js", "training.js", "training.css", "tour.js", "widgets.js", "ttt.js", "sync.js", "maia.js", "core.js", "move.js", "openings.js", "pool.js", "i18n.js", "locales/de.js", "locales/app-de.js",
   "lib/chess.global.js", "lib/stockfish-19-lite-single.js", "lib/stockfish-19-lite-single.wasm", "lib/stockfish-19-single.js",

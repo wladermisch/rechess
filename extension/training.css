@@ -99,6 +99,20 @@ html:has(body.trn-open), body.trn-open { overflow: hidden; overscroll-behavior: 
 .kbb-p.gone { opacity: 0; transition: opacity .2s; }
 .kbb-ov { pointer-events: none; z-index: 4; width: 100%; height: 100%; }
 .kbb-ghost { position: fixed; z-index: 200; pointer-events: none; background-size: 100% 100%; filter: drop-shadow(0 6px 8px rgba(0,0,0,.4)); transform: scale(1.12); }
+.kbb-badge.pop { animation: kbbPop .42s cubic-bezier(.3, 1.7, .5, 1) backwards; }
+/* effects for special moves (board.js celebrate): the tile lights up, then a shock wave and sparks from where the piece lands */
+.kbb-fx { position: absolute; inset: 0; pointer-events: none; } .kbb-pc + .kbb-fx { z-index: 3; }
+.kbb-p.fxup { z-index: 3; }
+.fx { position: absolute; width: 12.5%; height: 12.5%; } .fx i { position: absolute; display: block; }
+.fx-tile { inset: 0; overflow: hidden; background: var(--c); animation: fxTile 1s ease-out var(--hit) both; }
+.fx-tile.shine::after { content: ""; position: absolute; inset: -20% -60%; background: linear-gradient(115deg, transparent 38%, rgba(255,255,255,.85) 50%, transparent 62%); animation: fxShine .6s ease-in-out var(--hit) both; }
+.fx-ring { inset: 0; border-radius: 50%; --l: color-mix(in srgb, var(--c), #fff 35%); box-shadow: inset 0 0 0 3px var(--l), inset 0 0 0 6px var(--c), 0 0 12px var(--l); animation: fxRing .62s cubic-bezier(.15, .7, .35, 1) calc(var(--hit) + var(--n) * 110ms) both; }
+.fx-spark { left: 50%; top: 50%; width: 100%; height: 0; transform-origin: 0 0; transform: rotate(var(--a)); }
+.fx-spark b { position: absolute; left: 0; top: -2.5px; width: 24%; height: 5px; border-radius: 3px; box-shadow: 0 0 5px var(--c); background: linear-gradient(90deg, var(--c), #fff); animation: fxSpark .6s cubic-bezier(.1, .7, .4, 1) var(--hit) both; }
+@keyframes fxTile { 0% { opacity: 0; } 12% { opacity: .95; } 55% { opacity: .55; } 100% { opacity: 0; } }
+@keyframes fxShine { from { transform: translateX(-60%); } to { transform: translateX(60%); } }
+@keyframes fxRing { 0% { opacity: 0; transform: scale(.5); } 10%, 45% { opacity: 1; } 100% { opacity: 0; transform: scale(var(--big)); } }
+@keyframes fxSpark { 0% { opacity: 0; left: 25%; } 10% { opacity: 1; } 65% { opacity: 1; } 100% { opacity: 0; left: var(--d); } }
 .toast { z-index: 120 !important; }
 .kbb-badge svg { width: 66%; height: 66%; display: block; }
 /* Board, pieces and sounds in the settings */

@@ -763,10 +763,14 @@
   }
   // ---------- Bewegung (nur Einstieg, respektiert „weniger Bewegung“) ----------
   const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Only when a page comes into view: a redraw of the same page (new games arrived, a filter) shows the numbers at once
+  let animated = "";
   function animate(v) {
-    if (REDUCED) return;
-    const root = $("#view-" + v);
-    root.querySelectorAll(".w, .moment, .card.rate, .card.kpi").forEach((el, i) => { el.style.setProperty("--i", Math.min(i, 14)); el.classList.add("rise"); });
+    const root = $("#view-" + v), page = v === "player" ? v + GUEST.name : v;
+    if (REDUCED || animated === page) return;
+    const cards = root.querySelectorAll(".w, .moment, .card.rate, .card.kpi");
+    animated = cards.length || root.querySelector(".val") ? page : ""; // still loading: animate once the content is there
+    cards.forEach((el, i) => { el.style.setProperty("--i", Math.min(i, 14)); el.classList.add("rise"); });
     root.querySelectorAll(".val, .range-val").forEach((el) => {
       const m = /^(\d+(?:\.\d+)?)(%?)$/.exec(el.textContent.trim());
       if (!m) return;

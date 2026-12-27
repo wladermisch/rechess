@@ -1,6 +1,9 @@
 ﻿# Changelog
 
 ## Unreleased
+
+## 2.0.2
+- The numbers on the overview count up once when the page opens, not a second time when new games have been loaded.
 - Reviews of a game on chess.com start sooner: the moves come from chess.com's first answer instead of searching up to six monthly archives, and the engine starts while the game is still loading.
 - Phone app: the page shows at once instead of waiting for the analyses of the dashboard and the extension. Coming back to it loads only the newest months; older ones are kept and checked once a day or with the refresh button.
 - Openings are looked up once per game, and the position cache drops the positions not used for the longest time, so common openings stay in it.

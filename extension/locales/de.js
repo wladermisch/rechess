@@ -1069,4 +1069,12 @@
   "PGN copied, with evaluations": "PGN mit Bewertungen kopiert",
   "Recently viewed": "Zuletzt angesehen",
   "Copy the game as PGN, with the evaluation and the better move after mistakes": "Partie als PGN kopieren, mit Bewertung und dem besseren Zug nach Fehlern",
+  "Layout of the overview": "Anordnung der Übersicht",
+  "Other settings": "Weitere Einstellungen",
+  "Board and sound": "Brett und Ton",
+  "Which settings do you want to keep?": "Welche Einstellungen möchtest du behalten?",
+  "This device and the server differ in: {list}.": "Dieses Gerät und der Server unterscheiden sich bei: {list}.",
+  "The other settings are replaced, also on your other devices if you keep those of this device. Favourites from both sides stay.": "Die anderen Einstellungen werden ersetzt. Behältst du die dieses Geräts, gelten sie auch auf deinen anderen Geräten. Favoriten bleiben von beiden Seiten erhalten.",
+  "Use the server's settings": "Einstellungen vom Server übernehmen",
+  "Keep this device's settings": "Einstellungen dieses Geräts behalten",
 };

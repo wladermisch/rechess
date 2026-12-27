@@ -364,5 +364,5 @@
     draw();
   }
 
-  window.KBBoard = { create, svg, sound, setSound, setPrefs, settings, soundOn: () => PREF.sound, prefs: () => ({ ...PREF }), sndFor };
+  window.KBBoard = { DEFAULTS: DEF, create, svg, sound, setSound, setPrefs, settings, soundOn: () => PREF.sound, prefs: () => ({ ...PREF }), sndFor };
 })();

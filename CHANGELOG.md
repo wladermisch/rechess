@@ -1,6 +1,8 @@
 ﻿# Changelog
 
 ## Unreleased
+- Connecting a device to an existing sync account asks which settings to keep, the server's or this device's, when both have been changed. Favourites are merged one by one, so stars set on two devices all stay.
+- Settings → Sync shows when the sync is done. It stayed at "Syncing …" after connecting, although everything was synced within a second; the result was written into the top bar instead.
 
 ## 2.0.2
 - The numbers on the overview count up once when the page opens, not a second time when new games have been loaded.

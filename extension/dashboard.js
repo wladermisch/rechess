@@ -1577,6 +1577,17 @@
     if (SET.lang && SET.lang !== KB_I18N.current()) KB_I18N.setLang(SET.lang); // redraws the page itself
     else { applyPrefs(); updateChip(); if (!customizing && !location.hash.startsWith("#training")) { const y = scrollY; route(); scrollTo(0, y); } }
   }
+  // What this device has set itself and the server has differently: joining an account asks which to keep. Left out:
+  // values nobody chose here (still the default), notes such as "tour seen", and favourites, which are put together.
+  function ownDiffs(remote) {
+    const L = localDoc(), R = { settings: cleanSettings(remote.settings), board: cleanBoard(remote.board) || {} };
+    const names = { widgets: t("Layout of the overview"), goal: t("Rating goal"), username: t("Accounts"), lichess: t("Accounts"), accounts: t("Accounts") };
+    const skip = ["favs", "lang", "tourDone", "news", "newsSeen", "batchMax"], out = new Set();
+    const empty = (v) => v == null || v === "" || (Array.isArray(v) && !v.length);
+    Object.entries(L.settings).forEach(([k, v]) => { if (!skip.includes(k) && !empty(v) && v !== DEFAULTS[k] && !KBSync.eq(v, R.settings[k])) out.add(names[k] || t("Other settings")); });
+    if (Object.keys(L.board).some((k) => L.board[k] !== KBBoard.DEFAULTS[k] && L.board[k] !== R.board[k])) out.add(t("Board and sound"));
+    return [...out];
+  }
   const syncErr = (e) => {
     const c = e && e.code;
     return c === "offline" ? t("The sync server cannot be reached.") : c === "decrypt" ? t("The data on the server cannot be read with this ID.") : c === "new-accounts" || c === "rate" ? t("The server gets too many requests from your address. Try again later.")
@@ -1596,8 +1607,7 @@
     } catch (e) {
       SACC = { ...SACC, err: syncErr(e) }; await saveAcc();
       if (manual) toast(SACC.err);
-    }
-    sBusy = false; sChanged = 0; paintSync();
+    } finally { sBusy = false; sChanged = 0; paintSync(); }
   }
   // a change here goes out a few seconds after the last edit; what other devices changed comes in every few minutes
   // and when the page is opened again
@@ -1652,7 +1662,7 @@
   function paintSync(full) {
     if (!location.hash.startsWith("#settings/sync")) return;
     if (full) { render("settings/sync"); return; }
-    const e = $("#syncStatus"); if (e) e.innerHTML = syncStatus();
+    const e = $("#accStatus"); if (e) e.innerHTML = syncStatus(); // not #syncStatus: that is the line for the games in the top bar
   }
   const capText = (c) => (c && c.analyses ? t("settings and analyses") : t("settings"));
   // a server below the floors in server/core.js (MIN) is not offered: settings might not fit there
@@ -1695,7 +1705,7 @@
       <div id="syncJoin" hidden><div class="field"><label class="t" for="syncId">${t("Account ID")}</label>
         <div class="row-btns" style="margin:0"><input type="text" id="syncId" placeholder="rechess-XXXX-XXXX-…" spellcheck="false" autocomplete="off" style="flex:1;min-width:260px;font-family:ui-monospace,Consolas,monospace"><button class="btn" id="syncFile">${t("Load account file")}</button><input type="file" id="syncFileIn" accept=".txt,text/plain" hidden></div>
         <div class="hint">${t("Enter the ID from your account file, or load the file itself.")}</div></div>
-        <button class="btn primary" id="syncJoinGo">${t("Connect")}</button></div>
+        <button class="btn primary" id="syncJoinGo">${t("Connect")}</button><div id="syncChoice" role="group" aria-labelledby="syncChoiceH" hidden></div></div>
       <p class="hint" style="margin-top:16px">${t("Want to run a sync server yourself? It runs on Windows and Linux, with Docker or on Cloudflare: {link}.", { link: `<a href="https://github.com/wladermisch/rechess/tree/main/server#readme" target="_blank" rel="noopener">${t("how to host a server")}</a>` })}</p></div>`;
     const fresh = !SACC.saved ? `<div class="card sync-save wide"><h2>${t("Save your account ID now")}</h2>
       <p>${t("You need it to connect another device. There is no password and no e-mail: without the ID the account cannot be recovered.")}</p>
@@ -1703,7 +1713,7 @@
       <div class="row-btns"><button class="btn primary" data-sync="file">${t("Save account file (.txt)")}</button><button class="btn" data-sync="copy">${t("Copy ID")}</button></div></div>` : "";
     return fresh + `<div class="card wide"><h2>${t("Sync between devices")}</h2>
       <p>${t("Connected to {server}.", { server: `<b>${esc(SACC.name || SACC.url)}</b>` })} <span class="muted">${esc(SACC.url)}</span>${SACC.keep ? ` <span class="muted">· ${esc(SACC.keep)}</span>` : ""}</p>
-      <p id="syncStatus" class="sync-status">${syncStatus()}</p>${what}
+      <p id="accStatus" class="sync-status">${syncStatus()}</p>${what}
       <div class="field"><label class="t">${t("Account ID")}</label><code class="sync-id" id="syncIdShow">${esc(mask(SACC.id))}</code>
         <div class="row-btns" style="margin-top:8px"><button class="btn sm" data-sync="show">${t("Show")}</button><button class="btn sm" data-sync="copy">${t("Copy ID")}</button><button class="btn sm" data-sync="file">${t("Save account file (.txt)")}</button></div></div>
       <div class="row-btns"><button class="btn primary" data-sync="now">⟳ ${t("Sync now")}</button><button class="btn" data-sync="move">${t("Change server")}</button><button class="btn" data-sync="leave">${t("Disconnect this device")}</button><button class="btn danger" data-sync="delete">${t("Delete account on the server")}</button></div>
@@ -1728,10 +1738,26 @@
       try { const i = await KBSync.info(url); SLIST = SLIST || []; if (!SLIST.some((s) => s.url === url)) SLIST.push({ url, name: i.name || url, operator: i.operator, location: i.location }); sPick = url; render("settings/sync"); ensureList(); }
       catch { toast(t("There is no Rechess sync server at this address.")); }
     };
+    // resolves to "remote", "local" or null (cancelled)
+    const choose = (diffs) => new Promise((res) => {
+      const box = $("#syncChoice");
+      box.innerHTML = `<h3 class="srv-h" id="syncChoiceH">${t("Which settings do you want to keep?")}</h3>
+        <p>${t("This device and the server differ in: {list}.", { list: `<b>${esc(diffs.join(", "))}</b>` })}</p>
+        <p class="hint">${t("The other settings are replaced, also on your other devices if you keep those of this device. Favourites from both sides stay.")}</p>
+        <div class="row-btns"><button class="btn primary" data-keep="remote">${t("Use the server's settings")}</button><button class="btn" data-keep="local">${t("Keep this device's settings")}</button><button class="btn" data-keep="">${t("Cancel")}</button></div>`;
+      box.hidden = false; box.scrollIntoView({ block: "nearest" });
+      box.querySelectorAll("[data-keep]").forEach((b) => (b.onclick = () => { box.hidden = true; res(b.dataset.keep || null); }));
+      box.querySelector("[data-keep]").focus();
+    });
     const go = async (id, first) => {
       try {
-        const s = await pickedServer();
-        SACC = { id, url: s.url, name: s.name, keep: keepText(s.info), created: Date.now(), rev: 0, first, saved: first === "remote" };
+        const s = await pickedServer(), joined = first === "remote";
+        if (joined) {
+          let there; try { there = await KBSync.peek({ id, url: s.url }); } catch (e) { throw new Error(syncErr(e)); }
+          const diffs = there ? ownDiffs(there) : [];
+          if (diffs.length) { first = await choose(diffs); if (!first) return; }
+        }
+        SACC = { id, url: s.url, name: s.name, keep: keepText(s.info), created: Date.now(), rev: 0, first, saved: joined };
         SBASE = null; await saveAcc();
         render("settings/sync"); await syncNow(true);
       } catch (e) { toast(e.message); }
@@ -1750,7 +1776,7 @@
       toast(t("Account file read"));
     };
     const jg = $("#syncJoinGo");
-    if (jg) jg.onclick = async () => { const id = await KBSync.parseId($("#syncId").value); if (!id) { toast(t("This is not a valid account ID. Check it for typos.")); return; } go(id, "remote"); };
+    if (jg) jg.onclick = async () => { const id = await KBSync.parseId($("#syncId").value); if (!id) { toast(t("This is not a valid account ID. Check it for typos.")); return; } jg.disabled = true; await go(id, "remote"); jg.disabled = false; };
     document.querySelectorAll("[data-sync]").forEach((b) => (b.onclick = async () => {
       const k = b.dataset.sync;
       if (k === "now") syncNow(true);

@@ -17,7 +17,6 @@
     miss: cls("Miss", window.FGRCore.ICON.miss, "#ff7769"),
     blunder: cls("Blunder", "??", "#fa412d"),
   };
-  const ORDER = ["brilliant", "great", "best", "excellent", "good", "tricky", "book", "inaccuracy", "mistake", "miss", "blunder"];
 
   const S = { active: false, moves: [], fens: [], headers: {}, pos: [], cls: [], acc: {}, cur: -1, token: 0, run: 0, depth: 14, status: "" };
   let ui = null; // { host, shadow, overlay, ... }
@@ -385,7 +384,7 @@
   .dot { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; font-size:10px; line-height:1; font-weight:800; color:#fff; flex:none; } .dot svg { width:64%; height:64%; display:block; }
   .prog { height:6px; background:#3c3a37; border-radius:4px; overflow:hidden; } .prog div { height:100%; background:#7a88ff; transition:width .2s; }
   .maia { background:#2f2d2a; border:1px solid #3f3c38; border-radius:8px; padding:6px 10px; font-size:13px; min-height:58px; transition:opacity .15s; } .maia.busy { opacity:.55; } .maia .mm.dim { color:#9a9895; } .maia .mh { color:#9a9895; font-size:11px; margin-bottom:3px; }
-  .maia .mrow { display:flex; gap:6px; flex-wrap:wrap; } .maia .mm { background:#3c3a37; border-radius:6px; padding:1px 7px; } .maia .mm.me { background:#5865d8; } .maia .msub { color:#9a9895; font-size:12px; margin-top:3px; }
+  .maia .mrow { display:flex; gap:6px; flex-wrap:wrap; } .maia .mm { background:#3c3a37; border-radius:6px; padding:1px 7px; } .maia .mm.me { background:#5865d8; }
   .sub2 { color:#9a9895; font-size:12px; margin-top:3px; } .err { color:#fa412d; }
   .sum { display:grid; grid-template-columns: 1fr auto; gap:10px 14px; align-items:center; }
   .acc { display:flex; gap:8px; } .acc div { text-align:center; min-width:74px; padding:4px 8px; border-radius:7px; } .acc small { display:block; font-size:10px; opacity:.75; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:84px; }

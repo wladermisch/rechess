@@ -1825,16 +1825,6 @@
     on("#reset", "click", async () => { SET = { ...DEFAULTS }; await saveSet(); render("settings"); toast(t("Reset")); });
   }
 
-  // ---------- Erklärungen ----------
-  const RULES = tmap({
-    brilliant: "A strong piece sacrifice that is still (almost) the best move and does not worsen the position.",
-    great: "The best move, clearly better than every alternative – often the only good move.",
-    tricky: "Not the best move, but a sacrifice or threat that leaves your opponent only one good reply. Very rare.",
-    best: "Matches the engine's first choice.", excellent: "Almost as good as the best move (loses ≤ 2% win chance).",
-    good: "Solid, small loss (≤ 5%).", book: "A typical opening move in a balanced position (heuristic, not a real opening database).",
-    inaccuracy: "Loses 5–10% win chance.", mistake: "Loses 10–20% win chance.",
-    miss: "A mistake right after an opponent's mistake – the chance was not used.", blunder: "Loses more than 20% win chance.",
-  });
   // ---------- Update notice (looks at the latest GitHub release, at most once an hour) ----------
   const vnum = (v) => String(v).replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
   const vNewer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };

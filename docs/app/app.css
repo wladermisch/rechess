@@ -4,7 +4,7 @@
 :root {
   --ink: #0d1020; --ink2: #131734; --surface: #181d3c; --line: #262c50;
   --ivory: #efeadf; --mute: #9ba1bd; --indigo: #7a88ff; --indigo-d: #5766f0;
-  --sq-l: #d9d3c4; --sq-d: #5b6590; --good: #6fdc8c; --bad: #fa412d;
+  --sq-l: #d9d3c4; --good: #6fdc8c;
   --display: "Kb Display", "Segoe UI", system-ui, sans-serif;
   --body: "Kb Body", "Segoe UI", system-ui, sans-serif;
   --grad: linear-gradient(160deg, #232a5c, #181d3c 70%);
@@ -105,7 +105,6 @@ input[type=range] { width: 100%; accent-color: var(--indigo); margin: 4px 0 12px
 .ctrls button:disabled { opacity: .35; }
 .ctrls .tog { padding: 0 14px; font-size: 14px; color: var(--mute); }
 .ctrls .tog.on { color: var(--good); border-color: var(--good); }
-.ctrls .sep { width: 10px; }
 
 .coach { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 14px; }
 .avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--indigo); color: #0d1020; display: grid; place-items: center; font-size: 26px; }
@@ -288,7 +287,6 @@ button, .btn, .tabs a, .actbar { -webkit-user-select: none; user-select: none; -
 .deskhint { text-align: center; font-size: 12px; margin: 18px 0 0; } .deskhint a { color: var(--mute); text-decoration: none; opacity: .7; } .deskhint a:hover { opacity: 1; text-decoration: underline; }
 
 /* ---- Desktop review (computers, window ≥ 900px): board in window height, side panel with moves ---- */
-.kbhint { display: none; }
 @media (min-width: 900px) {
   body.deskmode.reviewing { overflow: hidden; }
   body.deskmode.reviewing .tabs { display: none; }
@@ -378,7 +376,6 @@ body.reviewing .info-col { background: var(--grad); }
 .maia .mh { color: var(--mute); font-size: 12px; margin-bottom: 4px; }
 .maia .mrow { display: flex; gap: 6px; flex-wrap: wrap; }
 .maia .mm { background: var(--surface); border-radius: 8px; padding: 2px 8px; } .maia .mm.me { outline: 1px solid var(--indigo); }
-.maia .msub { color: var(--mute); margin-top: 4px; }
 .engbox { margin: 10px 0 6px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .engprog { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--mute); } .engprog progress { width: 200px; accent-color: var(--indigo); }
 .btn { display: inline-flex; align-items: center; background: transparent; border: 1px solid var(--line); color: var(--ivory); padding: 8px 14px; border-radius: 10px; cursor: pointer; } .btn.primary { background: var(--indigo); color: #0d1020; border-color: var(--indigo); font-weight: 650; } .btn.sm { padding: 4px 10px; font-size: 13px; } .btn:disabled { opacity: .5; }
 @media (min-width: 900px) { body.deskmode.reviewing .info-col .maia { order: 0; } }
@@ -401,8 +398,6 @@ body.reviewing .info-col { background: var(--grad); }
 .ctrls .toolrow button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 10px; border: 0; border-radius: 8px; background: none; color: var(--mute); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .ctrls .toolrow button:hover { background: var(--surface); color: var(--ivory); }
 .ctrls .toolrow .tog.on { color: var(--good); } .ctrls .toolrow #cIdeas.on { color: #f6c043; }
-.ctrls .kbhint { display: none; margin-left: auto; font-size: 12px; color: var(--mute); }
-@media (min-width: 1100px) { body.deskmode.reviewing .ctrls .kbhint { display: inline; } }
 }
 body.deskmode.reviewing .info-col .ctrls { order: 2; margin: 0; width: 100%; }
 .view-head small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

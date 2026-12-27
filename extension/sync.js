@@ -132,5 +132,5 @@
   }
   const remove = (acc) => api(acc, "DELETE", "/api/v1/account");
 
-  window.KBSync = { OFFICIAL, newId, parseId, normUrl, info, servers, run, remove, eq, SyncError };
+  window.KBSync = { newId, parseId, normUrl, info, servers, run, remove, eq };
 })();

@@ -1,5 +1,5 @@
 /* Training pages and the full-screen trainer. Shared by dashboard.css pages and the phone app, so it brings its own colours. */
-.trn, .kbs, .trn-tabs { --t-bg: #12152b; --t-panel: #1b1f3d; --t-line: #343c6b; --t-text: #efeadf; --t-mute: #a6acc8; --t-accent: #7a88ff; --t-ok: #81b64c; --t-no: #fa412d; color: var(--t-text); }
+.trn, .kbs, .trn-tabs { --t-bg: #12152b; --t-panel: #1b1f3d; --t-line: #343c6b; --t-text: #efeadf; --t-mute: #a6acc8; --t-accent: #7a88ff; --t-ok: #81b64c; color: var(--t-text); }
 .trn p { margin: 0 0 10px; color: var(--t-mute); max-width: 62ch; }
 .trn h2 { margin: 0 0 6px; font-size: 20px; } .trn h3 { margin: 28px 0 12px; font-size: 16px; }
 .trn svg { display: block; }

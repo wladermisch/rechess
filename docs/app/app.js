@@ -922,7 +922,6 @@
     if (!ps.length) return;
     go(ps.find((p) => p > V.ply) || ps[0]);
   }
-  const evalText = (i) => evalOf(V.rec.fens[i], V.rec.pos[i]);
   function evalOf(fen, p) {
     if (!p) return "";
     const stm = fen.split(" ")[1];

@@ -55,5 +55,5 @@
   })();
 
   Object.assign(window, { t, tmap });
-  window.KB_I18N = { t, tmap, setLang, browserLang, languages, locale, current, applyDom, ready, onChange: (f) => listeners.push(f) };
+  window.KB_I18N = { t, setLang, browserLang, languages, locale, current, applyDom, ready, onChange: (f) => listeners.push(f) };
 })();

@@ -54,5 +54,5 @@
     return { moves, win: (ve[2] + 0.5 * ve[1]) / vs };
   }
   function close(why) { if (worker) worker.terminate(); worker = null; ready = null; waits.forEach((w) => w.rej(new Error(why || "closed"))); waits.clear(); }
-  window.KBMaia = { predict, close, tokens, moveIndex };
+  window.KBMaia = { predict, close };
 })();

@@ -1,6 +1,8 @@
 ﻿# Changelog
 
 ## Unreleased
+
+## 2.0.3
 - Connecting a device to an existing sync account asks which settings to keep, the server's or this device's, when both have been changed. Favourites are merged one by one, so stars set on two devices all stay.
 - Settings → Sync shows when the sync is done. It stayed at "Syncing …" after connecting, although everything was synced within a second; the result was written into the top bar instead.
 

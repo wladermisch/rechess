@@ -76,6 +76,20 @@
       document.dispatchEvent(new CustomEvent("fgr-get-pgn"));
     });
   }
+  // The PGN from chess.com's game data, or null. strict: only a finished game of standard chess with all its moves. (Its ECO code is often not the one of the archive, so it is left out.)
+  const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  function pgnFromGame(g, strict) {
+    if (!g || !g.moveList || g.initialSetup) return null;
+    const h = g.pgnHeaders || {}, res = h.Result || "*";
+    if (strict && !(g.isFinished && res !== "*" && g.type === "chess" && (!h.FEN || h.FEN === START_FEN) && g.moveList.length === g.plyCount * 2)) return null;
+    try {
+      const tags = ["Event", "Site", "Date", "White", "Black", "Result", "WhiteElo", "BlackElo", "TimeControl", "Termination"]
+        .filter((k) => h[k] !== undefined).map((k) => `[${k} "${String(h[k]).replace(/"/g, "'")}"]`).join("\n");
+      let body = "";
+      decodeMoveList(g.moveList).forEach((m, i) => { body += (i % 2 ? "" : (i / 2 + 1) + ". ") + m + " "; });
+      return tags + "\n\n" + body + res;
+    } catch { return null; }
+  }
   async function loadPgn(id, kind) {
     // games against the coach or a bot: not in the public data (the same number is a different live game there)
     if (kind === "coach" || kind === "computer") {
@@ -99,6 +113,9 @@
     }
     if (!info) throw new Error(t("Game not found"));
     const h = (info.game && info.game.pgnHeaders) || {};
+    // a finished standard game: this first answer already holds every move, no need to search the archives
+    const direct = pgnFromGame(info.game, true);
+    if (direct) return direct;
     const names = [h.White, h.Black].filter(Boolean);
     const [y, m] = String(h.Date || "").split(".");
     const months = [];
@@ -115,19 +132,9 @@
         if (g && g.pgn) return g.pgn;
       } catch {}
     }
-    // Archive lags behind for a just-finished game: rebuild the PGN from the game data itself
-    const g = info.game || {};
-    if (g.moveList && !g.initialSetup) {
-      try {
-        const san = decodeMoveList(g.moveList);
-        const res = h.Result || "*";
-        const tags = ["Event", "Site", "Date", "White", "Black", "Result", "WhiteElo", "BlackElo", "TimeControl", "Termination"]
-          .filter((k) => h[k] !== undefined).map((k) => `[${k} "${String(h[k]).replace(/"/g, "'")}"]`).join("\n");
-        let body = "";
-        san.forEach((m, i) => { body += (i % 2 ? "" : (i / 2 + 1) + ". ") + m + " "; });
-        return tags + "\n\n" + body + res;
-      } catch {}
-    }
+    // not in the archive (yet): whatever the game data itself gives
+    const last = pgnFromGame(info.game, false);
+    if (last) return last;
     throw new Error(t("PGN not found in the archive"));
   }
 
@@ -224,6 +231,12 @@
 
   const openEngine = () => FGRCore.openEngine({ workers: PRESETS[getPreset()].workers(), model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
 
+  // Started while the game is still loading, so both waits overlap. runAnalysis takes it over; dropWarm closes an unused one.
+  let warm = null;
+  function dropWarm() { if (warm) { warm.then((e) => e.close()).catch(() => {}); warm = null; } }
+  function warmEngine() { dropWarm(); warm = openEngine(); warm.catch(() => {}); } // an error shows when the engine is needed
+  function takeEngine() { const w = warm; warm = null; return w || openEngine(); }
+
   // Positions-Cache (über Partien hinweg; Eröffnungsstellungen wiederholen sich)
   const CACHE_KEY = "fgr-poscache";
   const loadCache = async () => (await chrome.storage.local.get(CACHE_KEY))[CACHE_KEY] || {};
@@ -247,7 +260,7 @@
     let done = total - todo.length;
     S.status = todo.length ? t("Starting engine …") : ""; S.progress = done / total; render();
     if (todo.length) {
-      const eng = await openEngine();
+      const eng = await takeEngine();
       if (token !== S.token) return eng.close(); // closed or restarted while the engine was starting
       engine = eng;
       const pos = S.pos;
@@ -265,7 +278,7 @@
       }));
       if (token !== S.token) return;
       saveCache(cache);
-    }
+    } else dropWarm(); // everything was known already
     if (token !== S.token) return;
     if (engine) engine.close();
     engine = null;
@@ -753,7 +766,7 @@
   function stop() {
     S.active = false; S.token++; S.run++;
     clearInterval(timer); timer = null;
-    if (engine) engine.close(); engine = null;
+    if (engine) engine.close(); engine = null; dropWarm();
     closeVarEngine(); S.var = null; VARPOS.clear();
     if (MAIA.port) { try { MAIA.port.disconnect(); } catch {} MAIA.port = null; }
     MAIA.ok = null; MAIA.html = ""; MAIA.cache.clear();
@@ -796,6 +809,7 @@
     render();
     if (redirected) closeGameOverModal();
     timer = setInterval(tick, 120);
+    warmEngine();
     try {
       const pgn = await loadPgn(id, kind);
       if (run !== S.run) return;
@@ -811,7 +825,7 @@
   }
   function failed(e) {
     if (!S.active) return;
-    S.token++; if (engine) engine.close(); engine = null; closeVarEngine();
+    S.token++; if (engine) engine.close(); engine = null; dropWarm(); closeVarEngine();
     S.error = t("Error: {msg}", { msg: e.message }); S.status = S.error;
     if (ui) render();
   }

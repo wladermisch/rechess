@@ -132,8 +132,9 @@
     if (me.result === "aborted" || opp.result === "aborted") return null;
     const res = me.result === "win" ? "w" : DRAWS.includes(me.result) ? "d" : "l";
     const how = res === "w" ? opp.result : me.result;
+    const url = String(g.url), id = url.split("/").pop(), known = HIST[id];
     const slug = (/\[ECOUrl "([^"]+)"\]/.exec(g.pgn || "") || [])[1];
-    let op = openingOf(g.pgn);
+    let op = (known && known.ov && known.op) || openingOf(g.pgn); // looked up once per game
     if (!op && slug) {
       const words = slug.split("/").pop().split("-");
       const cut = words.findIndex((w) => /\d/.test(w));
@@ -142,9 +143,8 @@
       op = w.join(" ");
     }
     const mv = Math.max(0, ...[...(g.pgn || "").matchAll(/\b(\d+)\.(?=\s)/g)].map((m) => +m[1]));
-    const url = String(g.url);
     return {
-      u: u, id: url.split("/").pop(), k: url.includes("/daily/") ? "daily" : "live", t: g.end_time, tc: g.time_class, r: g.rules,
+      u: u, id, k: url.includes("/daily/") ? "daily" : "live", t: g.end_time, tc: g.time_class, r: g.rules,
       c: isW ? "w" : "b", me: me.rating, opp: opp.username, oR: opp.rating, res, how,
       acc: g.accuracies ? [isW ? g.accuracies.white : g.accuracies.black, isW ? g.accuracies.black : g.accuracies.white] : null, op, mv, ov: 1,
     };
@@ -235,7 +235,7 @@
       u, s: "li", id: g.id, k: "lichess", t: Math.round((g.lastMoveAt || g.createdAt) / 1000), tc: LI_SPEED[g.speed] || g.speed,
       r: g.variant === "standard" ? "chess" : g.variant, c: isW ? "w" : "b", me: me.rating, opp: liName(opp), oR: opp.rating, res, how,
       acc: mine != null ? [mine, theirs != null ? theirs : null] : null,
-      op: openingOf("", sans) || (g.opening && g.opening.name ? g.opening.name.split(":")[0] : ""), mv: Math.ceil(sans.split(" ").filter(Boolean).length / 2), ov: 1,
+      op: (HIST[g.id] && HIST[g.id].ov && HIST[g.id].op) || openingOf("", sans) || (g.opening && g.opening.name ? g.opening.name.split(":")[0] : ""), mv: Math.ceil(sans.split(" ").filter(Boolean).length / 2), ov: 1,
     };
   }
   async function liJson(url) {

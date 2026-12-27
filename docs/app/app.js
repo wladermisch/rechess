@@ -83,6 +83,12 @@
     if (!r.ok) throw new Error("chess.com: HTTP " + r.status);
     return r.json();
   }
+  // one monthly archive; the list and the overview need the same months of one refresh, so each is loaded once
+  const MONTHS = new Map();
+  function getMonth(url) {
+    if (!MONTHS.has(url)) { const p = getJson(url); MONTHS.set(url, p); p.catch(() => MONTHS.delete(url)); }
+    return MONTHS.get(url);
+  }
   const apiUser = () => encodeURIComponent(USER.toLowerCase());
 
   // ---------- Views ----------
@@ -155,6 +161,7 @@
 
   // ---------- Account data (cached, refreshed every time the app opens) ----------
   let PROFILE = LS.get("kb-profile", null), LIST = LS.get("kb-games", []);
+  let started = Promise.resolve(); // done when the analyses of the dashboard and the extension are here (at the start)
   let ARCH = [], AIDX = 0, shown = 30, refreshing = false, lastRefresh = 0, refreshErr = "";
   let LIP = LS.get("kb-liprofile", null), LIUNTIL = 0, LIMORE = false; // Lichess profile; paging through its games
   async function liGet(url, accept) {
@@ -218,38 +225,56 @@
     const words = slug.split("/").pop().split("-"), cut = words.findIndex((w) => /\d/.test(w)), w = (cut >= 0 ? words.slice(0, cut) : words).slice(0, 3);
     return w.join(" ");
   }
-  async function loadHist() {
+  // What it keeps: past months of chess.com never change, so only the newest ones are asked for again; Lichess is asked for the
+  // last two weeks. Once a day, with "force" (the refresh button) or for a longer period, everything is loaded again.
+  const HIST_V = 1; // 1: records with their month (a), so months can be kept
+  async function loadHist(force) {
     if (histLoading) return;
     histLoading = true;
     try {
-      const days = window.KBWidgets ? KBWidgets.need() : 90;
-      const since = Date.now() / 1000 - days * 86400, d = new Date(since * 1000), first = d.getUTCFullYear() * 100 + d.getUTCMonth() + 1, out = [];
-      if (USER) for (const url of ARCH.filter((u) => { const m = /(\d{4})\/(\d{2})$/.exec(u); return m && +m[1] * 100 + +m[2] >= first; })) {
-        const data = await getJson(url);
+      const days = window.KBWidgets ? KBWidgets.need() : 90, now = Date.now();
+      const since = now / 1000 - days * 86400, d = new Date(since * 1000), first = d.getUTCFullYear() * 100 + d.getUTCMonth() + 1;
+      const old = LS.get("kb-hist", null), usable = old && old.v === HIST_V && old.k === histKey() && Array.isArray(old.games);
+      const keep = usable && !force && (old.days || 0) >= days && now - (old.full || 0) < 864e5;
+      const opKey = (src, at, opp) => src + at + "|" + opp, ops = new Map(usable ? old.games.map((g) => [opKey(g.src, g.t, g.opp), g.op]) : []);
+      const inRange = (ym) => +ym.replace("/", "") >= first, done = new Set(keep ? (old.months || []).filter(inRange) : []), months = new Set(done); // complete months
+      let out = keep ? old.games.filter((g) => g.t >= since && (g.src === "li" || done.has(g.a))) : [];
+      const lastMonth = new Date(now - 2 * 864e5).toISOString().slice(0, 7).replace("-", "/"); // a month is complete two days after its end
+      if (USER) for (const url of ARCH) {
+        const m = /(\d{4})\/(\d{2})$/.exec(url);
+        if (!m || !inRange(m[0]) || done.has(m[0])) continue;
+        const data = await getMonth(url);
+        if (m[0] < lastMonth) months.add(m[0]);
         ((data && data.games) || []).forEach((g) => {
           if (!g.white || !g.black || g.rules !== "chess" || g.end_time < since) return;
           const isW = lc(g.white.username) === lc(USER), me = isW ? g.white : g.black, opp = isW ? g.black : g.white;
           if (me.result === "aborted" || opp.result === "aborted") return;
           const res = me.result === "win" ? "w" : DRAWS.includes(me.result) ? "d" : "l";
-          out.push({ src: "cc", t: g.end_time, res, how: res === "w" ? opp.result : me.result, tc: g.time_class, c: isW ? "w" : "b", me: me.rating, oR: opp.rating, opp: opp.username,
-            acc: g.accuracies ? (isW ? g.accuracies.white : g.accuracies.black) : null, op: openingFrom(g.pgn), mv: Math.max(0, ...[...String(g.pgn || "").matchAll(/\b(\d+)\.(?=\s)/g)].map((m) => +m[1])) });
+          out.push({ src: "cc", a: m[0], t: g.end_time, res, how: res === "w" ? opp.result : me.result, tc: g.time_class, c: isW ? "w" : "b", me: me.rating, oR: opp.rating, opp: opp.username,
+            acc: g.accuracies ? (isW ? g.accuracies.white : g.accuracies.black) : null, op: ops.get(opKey("cc", g.end_time, opp.username)) || openingFrom(g.pgn), mv: Math.max(0, ...[...String(g.pgn || "").matchAll(/\b(\d+)\.(?=\s)/g)].map((x) => +x[1])) });
         });
       }
       if (LIU) {
-        const txt = await liGet(`https://lichess.org/api/games/user/${encodeURIComponent(LIU)}?since=${Math.round(since * 1000)}&max=${days > 90 ? 600 : 300}&moves=true&accuracy=true&clocks=false&evals=false&opening=true`, "application/x-ndjson");
+        const from = keep ? Math.max(since, now / 1000 - 14 * 86400) : since;
+        const txt = await liGet(`https://lichess.org/api/games/user/${encodeURIComponent(LIU)}?since=${Math.round(from * 1000)}&max=${days > 90 ? 600 : 300}&moves=true&accuracy=true&clocks=false&evals=false&opening=true`, "application/x-ndjson");
+        const fresh = [];
         String(txt || "").split("\n").filter((l) => l.trim()).forEach((l) => {
           let g; try { g = JSON.parse(l); } catch { return; }
           if (!g || g.variant !== "standard" || ["aborted", "noStart", "created", "started"].includes(g.status)) return;
           const P = g.players || {}, isW = lc(P.white && P.white.user && P.white.user.name) === lc(LIU), me = isW ? P.white : P.black, opp = isW ? P.black : P.white;
           if (!me || !opp) return;
+          const at = Math.round((g.lastMoveAt || g.createdAt) / 1000);
           const res = !g.winner ? "d" : g.winner === (isW ? "white" : "black") ? "w" : "l";
-          out.push({ src: "li", t: Math.round((g.lastMoveAt || g.createdAt) / 1000), res, how: res === "d" ? (g.status === "stalemate" ? "stalemate" : "agreed") : LI_HOW[g.status] || g.status, tc: LI_SPEED[g.speed] || g.speed, c: isW ? "w" : "b", me: me.rating, oR: opp.rating,
+          fresh.push({ src: "li", t: at, res, how: res === "d" ? (g.status === "stalemate" ? "stalemate" : "agreed") : LI_HOW[g.status] || g.status, tc: LI_SPEED[g.speed] || g.speed, c: isW ? "w" : "b", me: me.rating, oR: opp.rating,
             opp: opp.user ? opp.user.name : "AI", acc: me.analysis ? me.analysis.accuracy : null, op: g.opening && g.opening.name ? g.opening.name.split(":")[0] : "", mv: Math.ceil(String(g.moves || "").split(" ").filter(Boolean).length / 2) });
         });
+        const again = new Set(fresh.map((g) => opKey("li", g.t, g.opp))); // a kept game that came again is replaced
+        out = out.filter((g) => g.src !== "li" || !again.has(opKey("li", g.t, g.opp))).concat(fresh);
       }
-      LS.set("kb-hist", { k: histKey(), days, games: out.sort((a, b) => b.t - a.t) });
+      LS.set("kb-hist", { v: HIST_V, k: histKey(), days, full: keep ? old.full : now, months: [...months], games: out.sort((a, b) => b.t - a.t) });
     } catch {} // the widgets keep the last loaded games
     histLoading = false;
+    MONTHS.clear();
   }
   function renderWidgets() {
     const box = $("#widgets");
@@ -288,7 +313,7 @@
     const fresh = [];
     let added = 0, months = 0;
     while (USER && AIDX < ARCH.length && added < 12 && months < 4) {
-      const data = await getJson(ARCH[AIDX++]);
+      const data = await getMonth(ARCH[AIDX++]);
       months++;
       const items = ((data && data.games) || []).map((g) => toItem(g)).filter(Boolean);
       fresh.push(...items); added += items.length;
@@ -302,6 +327,7 @@
   async function refresh(manual) {
     if (!ME() || refreshing) return;
     refreshing = true; refreshErr = "";
+    MONTHS.clear(); // fresh data
     document.body.classList.add("refreshing");
     try {
       if (USER) {
@@ -323,7 +349,7 @@
       }
       await loadGames(true);
       lastRefresh = Date.now();
-      loadHist().then(() => current === "home" && renderWidgets());
+      loadHist(manual).then(() => current === "home" && renderWidgets());
       countMe();
       if (manual) toast(t("Up to date"));
     } catch (e) {
@@ -335,6 +361,7 @@
     if (current === "home") renderHome();
     if (current === "games") renderGamesView();
     // optional: analyse the newest game on its own
+    await started; // analyses from the dashboard or the extension count as done
     if (SET.auto && !refreshErr && LIST[0] && !run && current !== "view" && !(await savedIds()).has(LIST[0].id)) startGame(LIST[0]);
   }
   // Anonymous user counter: once a day, a one-way hash of the name is stored (see Privacy in the docs)
@@ -1530,10 +1557,19 @@
     KB_I18N.applyDom();
     bind();
     renderChip();
-    deskPull().catch(() => {}).then(() => syncExt()).finally(() => {
-      route(); handleLaunch();
-      if (ME()) refresh();
-    });
+    const shared = () => deskPull().catch(() => {}).then((pulled) => syncExt().then(() => pulled));
+    // The page shows right away; analyses from the dashboard and the extension join in when they are there. Only what may
+    // depend on them waits: a saved game, a game handed over in the address, and the first start (the name may come along).
+    const wait = !ME() || wantDash() || /^#\/game\//.test(location.hash) || ["text", "url", "title"].some((k) => new URLSearchParams(location.search).has(k));
+    if (wait) shared().catch(() => {}).then(() => { route(); handleLaunch(); if (ME()) refresh(); });
+    else {
+      started = shared().then((pulled) => {
+        if (!pulled) return;
+        if (current === "home") renderHome(); else if (current === "games") renderGamesView();
+        else if (current === "training" && !TRAINING.isOpen()) renderTraining(location.hash.split("/")[2]);
+      }).catch(() => {});
+      route(); handleLaunch(); refresh();
+    }
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) return;
       syncExt();

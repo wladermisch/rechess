@@ -162,12 +162,18 @@
 
   const fenKey = (fen) => fen.split(" ").slice(0, 4).join(" ");
 
-  // Position cache: { d: depth, l: lines, m: model }. Entries without a model are from versions that only had Lite.
+  // Position cache: { d: depth, l: lines, m: model, u: minute of the last use }. Entries without a model are from versions that only had Lite.
+  const minute = () => Math.round(Date.now() / 6e4);
   const FORCED_DEPTH = 6; // only one legal move: a shallow look is enough
   const needDepth = (fen, depth) => (new Chess(fen).moves().length === 1 ? Math.min(FORCED_DEPTH, depth) : depth);
-  const cacheGet = (cache, fen, depth, model) => { const h = cache[fenKey(fen)]; return h && h.l && h.l.length && h.d >= depth && (h.m || "lite") === (model || "lite") ? h.l : null; };
-  const cachePut = (cache, fen, depth, model, lines) => { if (lines && lines.length) cache[fenKey(fen)] = { d: depth, l: lines.map((l) => ({ uci: l.uci, cp: l.cp, mate: l.mate })), m: model || "lite" }; };
-  function cacheTrim(cache, max = 4000) { const k = Object.keys(cache); k.slice(0, Math.max(0, k.length - max)).forEach((x) => delete cache[x]); return cache; }
+  const cacheGet = (cache, fen, depth, model) => { const h = cache[fenKey(fen)]; if (!(h && h.l && h.l.length && h.d >= depth && (h.m || "lite") === (model || "lite"))) return null; h.u = minute(); return h.l; };
+  const cachePut = (cache, fen, depth, model, lines) => { if (lines && lines.length) cache[fenKey(fen)] = { d: depth, l: lines.map((l) => ({ uci: l.uci, cp: l.cp, mate: l.mate })), m: model || "lite", u: minute() }; };
+  // drops the positions not used for the longest time (the browser's storage does not keep the order of the keys)
+  function cacheTrim(cache, max = 4000) {
+    const k = Object.keys(cache);
+    if (k.length > max) k.sort((a, b) => (cache[a].u || 0) - (cache[b].u || 0)).slice(0, k.length - max).forEach((x) => delete cache[x]);
+    return cache;
+  }
 
   // Komplette Partie analysieren. cache: Objekt (wird ergänzt), cfg: Engine-Konfiguration.
   async function analyseGame({ pgn, engine, depth, cache, model, onProgress, isCancelled }) {

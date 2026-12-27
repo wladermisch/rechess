@@ -10,10 +10,10 @@
   const cls = (name, sym, col) => ({ get name() { return t(name); }, sym, col });
   const CLS = {
     brilliant: cls("Brilliant", "!!", "#26c2a3"), great: cls("Great", "!", "#749bbf"),
-    best: cls("Best", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M12 2.8l2.8 5.9 6.4.9-4.7 4.5 1.2 6.4L12 17.400 6.300 20.500l1.200-6.400L2.800 9.600l6.400-.9z"/></svg>`, "#81b64c"), excellent: cls("Excellent", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M2.500 10.200h4V21h-4zM8 10.200l3.700-6.600c1.600-.2 2.700 1.100 2.400 2.600l-.7 3.200h5.800a2 2 0 011.900 2.600l-2 6.800A2 2 0 0117.200 20.200H8z"/></svg>`, "#a3c96b"),
-    good: cls("Good", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round" d="M5 12.500l4.700 4.700L19 7.300"/></svg>`, "#95b776"), tricky: cls("Tricky", "!?", "#a46bd8"), book: cls("Theory", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M2.800 5.200C6 4 9.300 4.400 12 6.400c2.700-2 6-2.400 9.200-1.200V19c-3.200-1.200-6.500-.8-9.200 1.200C9.300 18.200 6 17.800 2.800 19z"/><path stroke="#a88865" stroke-width="1.600" d="M12 7v12.500"/></svg>`, "#a88865"),
+    best: cls("Best", FGRCore.ICON.best, "#81b64c"), excellent: cls("Excellent", FGRCore.ICON.excellent, "#a3c96b"),
+    good: cls("Good", FGRCore.ICON.good, "#95b776"), tricky: cls("Tricky", "!?", "#a46bd8"), book: cls("Theory", FGRCore.ICON.book, "#a88865"),
     inaccuracy: cls("Inaccuracy", "?!", "#f7c631"), mistake: cls("Mistake", "?", "#ffa459"),
-    miss: cls("Miss", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="3.400" stroke-linecap="round" d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg>`, "#ff7769"), blunder: cls("Blunder", "??", "#fa412d"),
+    miss: cls("Miss", FGRCore.ICON.miss, "#ff7769"), blunder: cls("Blunder", "??", "#fa412d"),
   };
   const ORDER = Object.keys(CLS);
   const BADGE = ["brilliant", "great", "tricky", "inaccuracy", "mistake", "miss", "blunder"];
@@ -58,6 +58,7 @@
   const dbPut = async (rec) => { MEM.set(rec.id, rec); await store("readwrite", (s) => s.put(rec)); };
   const dbGet = async (id) => (await store("readonly", (s) => s.get(id))) || MEM.get(id) || null;
   // Deleted analyses are remembered, otherwise the desktop dashboard or the extension would bring them back at the next sync
+  const dbGetAll = async (ids) => (await Promise.all(ids.map(dbGet))).filter(Boolean);
   const gone = () => new Set(LS.get("kb-deleted", []));
   const setGone = (s) => LS.set("kb-deleted", [...s].slice(-2000));
   const forget = async (ids) => { const s = gone(); ids.forEach((id) => s.add(String(id))); setGone(s); await deskDel(ids).catch(() => {}); };
@@ -66,7 +67,8 @@
     const rows = (await store("readonly", (s) => s.getAll())) || [...MEM.values()];
     return rows.sort((a, b) => b.ts - a.ts);
   };
-  const dbClear = async () => { const ids = (await dbAll()).map((r) => r.id); MEM.clear(); await store("readwrite", (s) => s.clear()); await forget(ids); };
+  const dbIds = async () => (await store("readonly", (s) => s.getAllKeys())) || [...MEM.keys()]; // without reading the analyses themselves
+  const dbClear = async () => { const ids = await dbIds(); MEM.clear(); await store("readwrite", (s) => s.clear()); await forget(ids); };
 
   // ---------- Small helpers ----------
   let toastTimer;
@@ -183,15 +185,29 @@
       acc: me.analysis && me.analysis.accuracy != null ? me.analysis.accuracy : null,
     };
   }
-  // the next page of Lichess games, newest first (one JSON line per game)
-  async function liGames(max) {
-    const txt = await liGet(`https://lichess.org/api/games/user/${encodeURIComponent(LIU)}?max=${max}${LIUNTIL ? "&until=" + LIUNTIL : ""}&pgnInJson=true&accuracy=true&clocks=false&evals=false&opening=true`, "application/x-ndjson");
+  // a page of Lichess games before "until", newest first (one JSON line per game)
+  async function liPage(name, max, until) {
+    const txt = await liGet(`https://lichess.org/api/games/user/${encodeURIComponent(name)}?max=${max}${until ? "&until=" + until : ""}&pgnInJson=true&accuracy=true&clocks=false&evals=false&opening=true`, "application/x-ndjson");
     const rows = String(txt || "").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
-    LIMORE = rows.length === max;
-    if (rows.length) LIUNTIL = Math.min(...rows.map((g) => g.createdAt)) - 1;
-    return rows.map((g) => liItem(g)).filter(Boolean);
+    return { rows, more: rows.length === max, until: rows.length ? Math.min(...rows.map((g) => g.createdAt)) - 1 : until };
   }
-  const savedIds = async () => new Set((await dbAll()).map((r) => r.id));
+  async function liGames(max) {
+    const r = await liPage(LIU, max, LIUNTIL);
+    LIMORE = r.more; LIUNTIL = r.until;
+    return r.rows.map((g) => liItem(g)).filter(Boolean);
+  }
+  // current ratings by mode; Lichess: only modes with games and a settled rating
+  function ccRatings(stats) {
+    const out = {};
+    ["rapid", "blitz", "bullet", "daily"].forEach((k) => { const s = stats && stats["chess_" + k]; if (s && s.last) out[k] = s.last.rating; });
+    return out;
+  }
+  function liRatings(perfs) {
+    const out = {};
+    Object.entries({ rapid: "rapid", blitz: "blitz", bullet: "bullet", classical: "classical", correspondence: "daily" }).forEach(([pk, k]) => { const f = perfs && perfs[pk]; if (f && f.games && !f.prov) out[k] = f.rating; });
+    return out;
+  }
+  const savedIds = async () => new Set(await dbIds());
   function toItem(g, who = USER) {
     if (!g || !g.white || !g.black || g.rules !== "chess" || !g.pgn) return null;
     const isW = (g.white.username || "").toLowerCase() === who.toLowerCase();
@@ -212,15 +228,8 @@
   const histNow = () => { const h = LS.get("kb-hist", null); return h && h.k === histKey() && Array.isArray(h.games) ? h.games : []; };
   const LI_HOW = { mate: "checkmated", resign: "resigned", outoftime: "timeout", timeout: "abandoned", stalemate: "stalemate", draw: "agreed" };
   function openingFrom(pgn) {
-    const slug = (/\[ECOUrl "([^"]+)"\]/.exec(pgn || "") || [])[1];
-    try {
-      const body = String(pgn || "").replace(/^\[.*\]\s*$/gm, "").replace(/\{[^}]*\}/g, " ").replace(/\([^)]*\)/g, " ");
-      const sans = body.split(/\s+/).filter((w) => w && !/^\d+\.+$/.test(w) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(w)).slice(0, 30);
-      const c = new window.__Chess(), fens = [c.fen()];
-      for (const x of sans) { if (!c.move(x)) break; fens.push(c.fen()); }
-      const o = window.KBOpenings && KBOpenings.find(fens);
-      if (o) return o.name.split(":")[0];
-    } catch {}
+    const name = KBOpenings.family(pgn), slug = (/\[ECOUrl "([^"]+)"\]/.exec(pgn || "") || [])[1];
+    if (name) return name;
     if (!slug) return "";
     const words = slug.split("/").pop().split("-"), cut = words.findIndex((w) => /\d/.test(w)), w = (cut >= 0 ? words.slice(0, cut) : words).slice(0, 3);
     return w.join(" ");
@@ -330,21 +339,19 @@
     MONTHS.clear(); // fresh data
     document.body.classList.add("refreshing");
     try {
+      const liAsk = LIU ? liGet(`https://lichess.org/api/user/${encodeURIComponent(LIU)}`) : null; // at the same time as chess.com
+      if (liAsk) liAsk.catch(() => {}); // an error shows below, where the answer is needed
       if (USER) {
         const u = apiUser();
         const [player, stats] = await Promise.all([getJson(`https://api.chess.com/pub/player/${u}`), getJson(`https://api.chess.com/pub/player/${u}/stats`)]);
         if (!player) throw new Error(t("Account “{u}” not found", { u: USER }));
-        const ratings = {};
-        ["rapid", "blitz", "bullet", "daily"].forEach((k) => { const s = stats && stats["chess_" + k]; if (s && s.last) ratings[k] = s.last.rating; });
-        PROFILE = { username: player.username || USER, avatar: player.avatar || "", title: player.title || "", ratings };
+        PROFILE = { username: player.username || USER, avatar: player.avatar || "", title: player.title || "", ratings: ccRatings(stats) };
         LS.set("kb-profile", PROFILE);
       }
-      if (LIU) {
-        const p = await liGet(`https://lichess.org/api/user/${encodeURIComponent(LIU)}`);
+      if (liAsk) {
+        const p = await liAsk;
         if (!p || p.disabled) throw new Error(t("Lichess account “{u}” not found", { u: LIU }));
-        const ratings = {};
-        Object.entries({ rapid: "rapid", blitz: "blitz", bullet: "bullet", classical: "classical", correspondence: "daily" }).forEach(([pk, k]) => { const f = p.perfs && p.perfs[pk]; if (f && f.games && !f.prov) ratings[k] = f.rating; });
-        LIP = { username: p.username || LIU, title: p.title || "", ratings };
+        LIP = { username: p.username || LIU, title: p.title || "", ratings: liRatings(p.perfs) };
         LS.set("kb-liprofile", LIP);
       }
       await loadGames(true);
@@ -497,9 +504,7 @@
         if (first) {
           const [player, stats, a] = await Promise.all([getJson(`https://api.chess.com/pub/player/${u}`), getJson(`https://api.chess.com/pub/player/${u}/stats`), getJson(`https://api.chess.com/pub/player/${u}/games/archives`)]);
           if (!player) throw new Error(t("Account “{u}” not found", { u: p.name }));
-          const ratings = {};
-          ["rapid", "blitz", "bullet", "daily"].forEach((k) => { const s = stats && stats["chess_" + k]; if (s && s.last) ratings[k] = s.last.rating; });
-          p.profile = { username: player.username || p.name, avatar: player.avatar || "", title: player.title || "", ratings, url: "https://www.chess.com/member/" + (player.username || p.name) };
+          p.profile = { username: player.username || p.name, avatar: player.avatar || "", title: player.title || "", ratings: ccRatings(stats), url: "https://www.chess.com/member/" + (player.username || p.name) };
           p.name = p.profile.username; addRecent(p.src, p.name);
           p.arch = ((a && a.archives) || []).slice().reverse(); p.aidx = 0;
         }
@@ -514,17 +519,12 @@
         if (first) {
           const pr = await liGet(`https://lichess.org/api/user/${encodeURIComponent(p.name)}`);
           if (!pr || pr.disabled) throw new Error(t("Lichess account “{u}” not found", { u: p.name }));
-          const ratings = {};
-          Object.entries({ rapid: "rapid", blitz: "blitz", bullet: "bullet", classical: "classical", correspondence: "daily" }).forEach(([pk, k]) => { const f = pr.perfs && pr.perfs[pk]; if (f && f.games && !f.prov) ratings[k] = f.rating; });
-          p.profile = { username: pr.username || p.name, title: pr.title || "", ratings, url: "https://lichess.org/@/" + (pr.username || p.name) };
+          p.profile = { username: pr.username || p.name, title: pr.title || "", ratings: liRatings(pr.perfs), url: "https://lichess.org/@/" + (pr.username || p.name) };
           p.name = p.profile.username; addRecent(p.src, p.name);
         }
-        const max = 30;
-        const txt = await liGet(`https://lichess.org/api/games/user/${encodeURIComponent(p.name)}?max=${max}${p.until ? "&until=" + p.until : ""}&pgnInJson=true&accuracy=true&clocks=false&evals=false&opening=true`, "application/x-ndjson");
-        const rows = String(txt || "").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
-        p.more = rows.length === max;
-        if (rows.length) p.until = Math.min(...rows.map((g) => g.createdAt)) - 1;
-        p.items.push(...rows.map((g) => liItem(g, p.name)).filter(Boolean));
+        const r = await liPage(p.name, 30, p.until);
+        p.more = r.more; p.until = r.until;
+        p.items.push(...r.rows.map((g) => liItem(g, p.name)).filter(Boolean));
       }
     } catch (e) { p.err = e instanceof TypeError ? t("Could not load games. Check your connection.") : e.message; }
     p.loading = false;
@@ -628,11 +628,10 @@
   let MINE = []; // key moments of the saved analyses, own moves only
   const SAVED = new Set(), FAILED = new Set(); // ids analysed on this device / games that could not be analysed in the background
   let bgEngine = null;
-  const bgTodo = () => LIST.filter((g) => g.pgn && !SAVED.has(g.id) && !FAILED.has(g.id) && !gone().has(String(g.id)));
+  const bgTodo = () => { const del = gone(); return LIST.filter((g) => g.pgn && !SAVED.has(g.id) && !FAILED.has(g.id) && !del.has(String(g.id))); };
   // Training analyses more of your games while you train (one engine, kind to the battery)
   const background = {
     pending: () => bgTodo().length,
-    start: async () => {},
     async next(onProgress, isCancelled) {
       const g = bgTodo()[0];
       if (!g) return null;
@@ -650,13 +649,11 @@
     cls: CLS, user: ME, toast, moments: () => MINE,
     engine: () => ({ model: "lite", depth: 12 }), open: (cfg) => openWebEngine(cfg),
     rating: () => { const r = (USER ? PROFILE && PROFILE.ratings : LIP && LIP.ratings) || {}; return r.rapid || r.blitz || r.daily || r.bullet || r.classical || 0; },
-    maia: () => localStorage.getItem("kb-maia") !== "0",
     storage: {
       get: async () => { const db = await DESK; return db ? dreq(db.transaction("kv").objectStore("kv").get("train")) : LS.get("kb-train", null); },
       set: async (v) => { const db = await DESK; if (db) db.transaction("kv", "readwrite").objectStore("kv").put(v, "train"); else LS.set("kb-train", v); },
     },
     go: (sub) => goTraining(sub),
-    noMistakes: () => `<a class="btn primary" href="#/games">${t("Go to your games")}</a>`,
     background,
   });
   function goTraining(sub) { const h = "#/training/" + sub; if (location.hash === h) renderTraining(sub); else location.hash = h; }
@@ -887,6 +884,7 @@
   matchMedia("(min-width: 1000px) and (orientation: landscape)").addEventListener("change", relayout);
   if (window.visualViewport) window.visualViewport.addEventListener("resize", () => requestAnimationFrame(fitDesk));
   function openRecord(rec) {
+    maiaKnown.clear();
     show("view");
     $("#progress").hidden = true; $("#viewErr").textContent = "";
     const H = rec.headers || {};
@@ -932,9 +930,7 @@
     const v = (s * l.cp) / 100;
     return (v > 0 ? "+" : "") + v.toFixed(1);
   }
-  const sanOf = (fen, uci) => {
-    try { return new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san; } catch { return uci; }
-  };
+  const sanOf = FGRCore.sanOfUci;
   function renderReview() {
     const { rec } = V, H = rec.headers || {};
     $("#review").hidden = false;
@@ -975,17 +971,14 @@
     $("#strip").innerHTML = st;
     document.querySelectorAll("#review [data-ply]").forEach((b) => (b.onclick = () => { go(+b.dataset.ply); document.body.classList.remove("sheet-open"); }));
   }
-  // accuracy up to the current move (same formula as the core), so the number moves with the game
+  // accuracy up to the current move, so the number moves with the game
   function runAcc(rec) {
     if (rec._run) return rec._run;
-    const run = { w: [], b: [] }, per = { w: [], b: [] }, out = [{ w: null, b: null }];
+    const per = { w: [], b: [] }, out = [{ w: null, b: null }];
     try {
       rec.moves.forEach((m, i) => {
-        const wpB = FGRCore.wpStm(rec.pos, i), wpA = 1 - FGRCore.wpStm(rec.pos, i + 1), d = Math.max(0, (wpB - wpA) * 100);
-        const col = m.color || (i % 2 ? "b" : "w");
-        per[col].push(Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.1112 * Math.pow(d, 0.8)) - 3.1669)));
-        const mean = (arr) => arr.length ? (arr.reduce((x, y) => x + y, 0) / arr.length + arr.length / arr.reduce((s, x) => s + 1 / Math.max(x, 1), 0)) / 2 : null;
-        out.push({ w: mean(per.w), b: mean(per.b) });
+        per[m.color || (i % 2 ? "b" : "w")].push(FGRCore.moveAcc(FGRCore.wpStm(rec.pos, i), 1 - FGRCore.wpStm(rec.pos, i + 1)));
+        out.push({ w: FGRCore.meanAcc(per.w), b: FGRCore.meanAcc(per.b) });
       });
     } catch { return (rec._run = null); }
     return (rec._run = out);
@@ -1005,6 +998,7 @@
   }
   // Maia 3: how likely would a human of this rating have played each move (only if downloaded)
   let maiaSeq = 0;
+  const maiaKnown = new Map(); // of the open game: going back and forth does not run the network again
   const PHONE = matchMedia("(max-width: 759px)");
   PHONE.addEventListener("change", () => { if (V && current === "view" && !V.vr) maiaUpdate(); });
   async function maiaUpdate() {
@@ -1022,7 +1016,8 @@
     const self = white ? rate("WhiteElo") : rate("BlackElo"), opp = white ? rate("BlackElo") : rate("WhiteElo");
     box.classList.add("busy");
     try {
-      const r = await KBMaia.predict(fen, self, opp);
+      const key = [fen, self, opp].join("|"), r = maiaKnown.get(key) || (await KBMaia.predict(fen, self, opp));
+      maiaKnown.set(key, r);
       if (mySeq !== maiaSeq) return;
       const pc = (p) => (p < 0.01 ? "<1" : Math.round(p * 100)) + " %";
       const top = r.moves.slice(0, 3), mine = r.moves.find((m) => m.uci === played);
@@ -1250,7 +1245,7 @@
     $("#sChess").value = USER; $("#sLichess").value = LIU; $("#acctErr").textContent = "";
     $("#sAuto").checked = !!SET.auto;
     KBBoard.settings($("#boardPrefs"), toast);
-    const n = (await dbAll()).length;
+    const n = (await dbIds()).length;
     KBEngines.box("maia", $("#sMaia"), { t, toast: (m) => toast(m) });
     $("#sMaiaOn").checked = localStorage.getItem("kb-maia") !== "0";
     $("#dataInfo").textContent = t(n === 1 ? "{n} saved analysis on this device." : "{n} saved analyses on this device.", { n });
@@ -1314,15 +1309,15 @@
   async function deskPull() {
     const db = await DESK; if (!db) return false;
     const s = db.transaction("kv").objectStore("kv");
-    const games = (await dreq(s.get("games"))) || {}, local = await dbAll(), have = new Set([...local.map((r) => r.id), ...gone()]);
+    const games = (await dreq(s.get("games"))) || {}, local = await dbIds(), have = new Set([...local, ...gone()]);
     let pulled = false;
     for (const id of Object.keys(games)) {
       if (have.has(id)) continue;
       const rv = await dreq(db.transaction("kv").objectStore("kv").get("rv:" + id));
       if (rv && rv.fens) { await dbPut(fromExt(games[id], rv)); pulled = true; }
     }
-    const missing = local.filter((r) => numericId(r.id) && !games[r.id]);
-    if (missing.length) await deskPush(missing);
+    const missing = local.filter((id) => numericId(id) && !games[id]);
+    if (missing.length) await deskPush(await dbGetAll(missing));
     return pulled;
   }
   function renderExtNote() {
@@ -1333,7 +1328,7 @@
   async function syncExt() {
     EXT = document.documentElement.dataset.kibitzExt || null;
     if (!EXT) return;
-    const local = await dbAll(), have = new Set([...local.map((r) => r.id), ...gone()]);
+    const local = await dbIds(), have = new Set([...local, ...gone()]);
     const p = await ask("pull", { have: [...have] });
     if (!p || !p.ok) return;
     if (!USER && p.username) { USER = p.username; LS.set("kb-user", USER); }
@@ -1343,7 +1338,7 @@
       await dbPut(fromExt(p.games[id], rv)); pulled++;
     }
     const games = {}, reviews = {};
-    local.forEach((r) => { if (numericId(r.id) && !p.games[r.id]) { games[r.id] = toExt(r); reviews[r.id] = packRec(r); } });
+    (await dbGetAll(local.filter((id) => numericId(id) && !p.games[id]))).forEach((r) => { games[r.id] = toExt(r); reviews[r.id] = packRec(r); });
     if (Object.keys(games).length) await ask("push", { games, reviews });
     if (pulled) { if (current === "home") renderHome(); if (current === "games") renderGamesView(); }
     renderExtNote();
@@ -1551,8 +1546,6 @@
   }
 
   KB_I18N.ready.then(() => {
-    // i18n.js runs before the locale files are loaded, so the saved language has to be applied here
-    KB_I18N.setLang(localStorage.getItem("kb-lang") || (KB_I18N.browserLang ? KB_I18N.browserLang() : "en")); // the browser language until the user picks one
     KB_I18N.applyDom();
     bind();
     renderChip();

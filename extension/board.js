@@ -18,18 +18,19 @@
     if (!saved.v && saved.colors === "green") delete saved.colors;
     PREF = { ...DEF, sound: localStorage.getItem("kb-sound") !== "0", ...saved };
   } catch {}
-  if (!PIECES[PREF.pieces]) PREF.pieces = DEF.pieces;
-  if (!COLORS[PREF.colors]) PREF.colors = DEF.colors;
-  if (!SOUNDS[PREF.sounds]) PREF.sounds = DEF.sounds;
+  // a stored value or one from an imported settings file may be unknown here
+  function fixPrefs() {
+    if (!PIECES[PREF.pieces]) PREF.pieces = DEF.pieces;
+    if (!COLORS[PREF.colors]) PREF.colors = DEF.colors;
+    if (!SOUNDS[PREF.sounds]) PREF.sounds = DEF.sounds;
+  }
+  fixPrefs();
   const boards = new Set();
   const PIECE = (c, t, set = PREF.pieces) => `pieces/${set}/${c}${t.toUpperCase()}.svg`;
   function paint() { const [, l, d] = COLORS[PREF.colors], s = document.documentElement.style; s.setProperty("--kb-l", l); s.setProperty("--kb-d", d); }
   paint();
   function setPrefs(p) {
-    PREF = { ...PREF, ...p };
-    if (!PIECES[PREF.pieces]) PREF.pieces = DEF.pieces; // a value from an imported settings file may be unknown here
-    if (!COLORS[PREF.colors]) PREF.colors = DEF.colors;
-    if (!SOUNDS[PREF.sounds]) PREF.sounds = DEF.sounds;
+    PREF = { ...PREF, ...p }; fixPrefs();
     try { localStorage.setItem("kb-board", JSON.stringify({ ...PREF, v: 2 })); } catch {}
     paint(); boards.forEach((b) => b.restyle());
   }
@@ -197,7 +198,6 @@
       if (anim) setTimeout(() => B.pieces.forEach((el) => el.classList.remove("flip")), 420);
       drawHl(); drawOv();
     };
-    B.flip = () => B.setFlipped(!B.flipped);
     B.applyMove = (mv, animate = true) => {
       const drop = (sq) => { const el = B.pieces.get(sq); if (el) { B.pieces.delete(sq); el.classList.add("gone"); setTimeout(() => el.remove(), 220); } };
       if (mv.flags.includes("e")) drop(mv.to[0] + mv.from[1]); else if (B.pieces.has(mv.to)) drop(mv.to);

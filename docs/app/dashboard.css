@@ -3,7 +3,7 @@
 :root {
   --bg: #0d1020; --panel: #151a38; --panel2: #1d2347; --line: #262c50; --line2: #343c6b; --text: #efeadf; --muted: #9ba1bd;
   --accent: #7a88ff; --accent2: #b3bcff; --grad: linear-gradient(160deg, #232a5c, #181d3c 70%);
-  --green: #5fd39a; --green2: #5fd39a; --yellow: #f7c631; --red: #ff6b6b;
+  --green: #5fd39a; --green2: #5fd39a; --red: #ff6b6b;
   --r: 12px; --display: "Kb Display", "Segoe UI", system-ui, sans-serif; --body: "Kb Body", "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }

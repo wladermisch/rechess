@@ -37,7 +37,8 @@
         const rows = want.length ? await chrome.storage.local.get(want.map((id) => "rv:" + id)) : {};
         return reply(m.id, {
           username: ((all.settings && all.settings.username) || (all.account && all.account.username) || "").trim(),
-          games, reviews: Object.fromEntries(Object.entries(rows).map(([k, v]) => [k.slice(3), v])),
+          games: Object.fromEntries(Object.entries(games).map(([id, g]) => [id, have.has(id) ? 1 : g])), // known ones: only that they exist
+          reviews: Object.fromEntries(Object.entries(rows).map(([k, v]) => [k.slice(3), v])),
         });
       }
       if (m.op === "push") {

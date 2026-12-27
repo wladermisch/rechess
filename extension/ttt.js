@@ -67,5 +67,5 @@ window.KBTTT = (() => {
     if (n >= 2 && common.length === 1) return common[0];
     throw new Error(t("Take Take Take shows no games of “{u}”, so its Lichess name is unknown. Enter the Lichess name instead.", { u: handle }));
   }
-  return { GAME, USER, lichessGame, lichessUser, isLink: (s) => GAME.test(s) || USER.test(s) };
+  return { GAME, USER, lichessGame, lichessUser };
 })();

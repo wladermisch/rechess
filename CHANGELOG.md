@@ -1,6 +1,9 @@
 ﻿# Changelog
 
 ## Unreleased
+- Fixed: the page of another player showed no games, and its search and filters did nothing, after "Games" or the overview had been open.
+- Less work in the background: open dashboards no longer reload everything each time a chess.com or Lichess page is opened, the phone app no longer reads every saved analysis just to know which games have one, and stepping through your own line no longer reads and writes the position cache on every move.
+- Code tidied: shared helpers instead of copies, unused parts removed; the web page's script list is made from the extension's (scripts/sync-app.mjs).
 
 ## 2.0.3
 - Connecting a device to an existing sync account asks which settings to keep, the server's or this device's, when both have been changed. Favourites are merged one by one, so stars set on two devices all stay.

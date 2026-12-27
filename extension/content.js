@@ -91,17 +91,14 @@ KB_I18N.ready.then(() => {
     let st = document.getElementById("kb-hide-row");
     if (!on) { if (st) st.remove(); return; }
     if (!st) { st = document.createElement("style"); st.id = "kb-hide-row"; (document.head || document.documentElement).appendChild(st); }
-    st.textContent = ".evaluation-settings-component{display:none!important}";
+    st.textContent = ".evaluation-settings-component,body.fgr-open .engine-lines-with-options-component{display:none!important}"; // the second one: the analysis page, only while the panel is open
   };
-  try {
-    chrome.storage.local.get("settings").then((r) => rowStyle(!(r.settings && r.settings.hideEngineRow === false)));
-    chrome.storage.onChanged.addListener((ch) => { if (ch.settings) rowStyle(!(ch.settings.newValue && ch.settings.newValue.hideEngineRow === false)); });
-  } catch {}
   // Rechess-Eintrag in der linken Chess.com-Navigation → öffnet das Dashboard
   let showNav = true;
-  chrome.storage.local.get("settings").then((r) => { showNav = !(r.settings && r.settings.showNav === false); if (!showNav) removeNav(); else addNavLink(); });
-  chrome.storage.onChanged.addListener((ch) => { if (ch.settings) { showNav = !(ch.settings.newValue && ch.settings.newValue.showNav === false); showNav ? addNavLink() : removeNav(); } });
   const removeNav = () => document.querySelectorAll("[data-kibitz-nav]").forEach((n) => n.remove());
+  const applySettings = (s = {}) => { rowStyle(s.hideEngineRow !== false); showNav = s.showNav !== false; showNav ? addNavLink() : removeNav(); };
+  chrome.storage.local.get("settings").then((r) => applySettings(r.settings));
+  chrome.storage.onChanged.addListener((ch) => { if (ch.settings) applySettings(ch.settings.newValue); });
   function addNavLink() {
     if (!alive() || !showNav || document.querySelector("[data-kibitz-nav]")) return;
     const host = document.querySelector("#favorited-tabs");
@@ -109,7 +106,7 @@ KB_I18N.ready.then(() => {
     if (!model) return;
     const li = model.cloneNode(true);
     li.removeAttribute("data-pin"); li.removeAttribute("data-interaction"); li.dataset.kibitzNav = "1";
-    li.querySelectorAll("*").forEach((n) => { if (n.hasAttribute("data-pin")) n.removeAttribute("data-pin"); });
+    li.querySelectorAll("[data-pin]").forEach((n) => n.removeAttribute("data-pin"));
     const a = li.querySelector("a");
     if (!a) return;
     a.setAttribute("href", "#"); a.removeAttribute("target"); a.title = t("Rechess – open dashboard");
@@ -176,9 +173,9 @@ KB_I18N.ready.then(() => {
     addNavLink();
     const onGamePage = !!parseGame(location.pathname + location.hash);
     // Nur nach Spielende anbieten: das Spiel-vorbei-Fenster, der Analyse-Link oder eine Analyse-Seite muss da sein.
-    const gameOver = /\/analysis\//.test(location.pathname) || !!document.querySelector('[class*="game-over"], .game-review-buttons-component, a[href*="/analysis/game/"]');
-    if (onGamePage && gameOver) cleanAddress();
-    if (!found && onGamePage && gameOver && !document.querySelector("[data-fgr]")) {
+    const gameOver = onGamePage && (/\/analysis\//.test(location.pathname) || !!document.querySelector('[class*="game-over"], .game-review-buttons-component, a[href*="/analysis/game/"]'));
+    if (gameOver) cleanAddress();
+    if (!found && gameOver && !document.querySelector("[data-fgr]")) {
       if (!floating) {
         floating = document.createElement("button");
         floating.className = "fgr-floating";
@@ -199,7 +196,9 @@ KB_I18N.ready.then(() => {
     const u = document.documentElement.dataset.fgrUser;
     if (u && u !== lastUser) {
       lastUser = u;
-      chrome.storage.local.set({ account: { username: u, avatar: document.documentElement.dataset.fgrAvatar || "", ts: Date.now() } });
+      const avatar = document.documentElement.dataset.fgrAvatar || "";
+      // only when it changed: every write makes open dashboards load and draw everything again
+      chrome.storage.local.get("account").then(({ account: a }) => { if (!a || a.username !== u || a.avatar !== avatar) chrome.storage.local.set({ account: { username: u, avatar } }); });
     }
   }
   [500, 1500, 4000].forEach((ms) => setTimeout(reportAccount, ms));

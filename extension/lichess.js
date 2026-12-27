@@ -17,7 +17,8 @@
     const name = (document.body && document.body.dataset.user) || (tag && tag.textContent.trim()) || "";
     if (!name || name === reported || !/^[\w-]{2,30}$/.test(name)) return;
     reported = name;
-    chrome.storage.local.set({ liaccount: { username: name, ts: Date.now() } });
+    // only when it changed: every write makes open dashboards load and draw everything again
+    chrome.storage.local.get("liaccount").then(({ liaccount: a }) => { if (!a || a.username !== name) chrome.storage.local.set({ liaccount: { username: name } }); });
   }
 
   function addButton() {

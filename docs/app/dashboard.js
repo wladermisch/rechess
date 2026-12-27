@@ -41,6 +41,13 @@
   const f1 = (v) => (v == null ? "–" : v.toFixed(1));
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
+  function saveFile(name, text, type) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+
   let SET = { ...DEFAULTS }, GAMES = {}, HIST = {}, PROFILE = null, SYNC = { months: {} }, ACCOUNT = null, LIPROFILE = null, LIACCOUNT = null;
   let filt = { period: "90", mode: "all" }, syncing = false, batch = null, syncLater = null;
 
@@ -67,7 +74,7 @@
     if (Object.values(HIST).some((h) => !h.ov)) SYNC.months = {};
     if (SYNC.months) Object.keys(SYNC.months).forEach((k) => { if (!k.includes(":") && legacy) { SYNC.months[lc(legacy) + ":" + k] = SYNC.months[k]; delete SYNC.months[k]; } });
   }
-  const saveSet = () => { if (REAL) return Promise.resolve(); if (window.KB_WEB) try { localStorage.setItem("kb-model", SET.model || "lite"); localStorage.setItem("kb-maia", SET.maia === false ? "0" : "1"); } catch {} return chrome.storage.local.set({ settings: SET }); };
+  const saveSet = () => { if (REAL) return Promise.resolve(); return chrome.storage.local.set({ settings: SET }); };
   const lc = (s) => String(s || "").toLowerCase();
   // bekannte Konten: automatisch erkanntes, manuell hinzugefügte, bisher gesyncte
   function accountList() {
@@ -114,18 +121,6 @@
   // Which side did the current user play in an analysed game? null = a game of another account
   const sideOf = (g) => { const u = lc(isLi(g) ? liUser() : user()); return u && lc(g.black) === u ? "b" : u && lc(g.white) === u ? "w" : null; };
   const myGames = () => Object.values(GAMES).filter((g) => g && g.cnt && sideOf(g));
-  // Opening family of a game ("Sicilian Defense") from its first moves, looked up in the Lichess opening list
-  function openingOf(pgn, list) {
-    if ((!pgn && !list) || !window.KBOpenings) return "";
-    try {
-      const body = list || pgn.replace(/^\[.*\]\s*$/gm, "").replace(/\{[^}]*\}/g, " ").replace(/\([^)]*\)/g, " ");
-      const sans = body.split(/\s+/).filter((w) => w && !/^\d+\.+$/.test(w) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(w)).slice(0, 30);
-      const c = new Chess(), fens = [c.fen()];
-      for (const s of sans) { if (!c.move(s)) break; fens.push(c.fen()); }
-      const o = KBOpenings.find(fens);
-      return o ? o.name.split(":")[0] : "";
-    } catch { return ""; }
-  }
   function compact(g, u) {
     const isW = (g.white.username || "").toLowerCase() === u.toLowerCase();
     const me = isW ? g.white : g.black, opp = isW ? g.black : g.white;
@@ -134,7 +129,7 @@
     const how = res === "w" ? opp.result : me.result;
     const url = String(g.url), id = url.split("/").pop(), known = HIST[id];
     const slug = (/\[ECOUrl "([^"]+)"\]/.exec(g.pgn || "") || [])[1];
-    let op = (known && known.ov && known.op) || openingOf(g.pgn); // looked up once per game
+    let op = (known && known.ov && known.op) || KBOpenings.family(g.pgn); // looked up once per game
     if (!op && slug) {
       const words = slug.split("/").pop().split("-");
       const cut = words.findIndex((w) => /\d/.test(w));
@@ -169,10 +164,9 @@
   async function syncChess(force) {
     const u = user();
     setSync(t("Loading profile …"));
-    const [player, stats] = await Promise.all([api(`/player/${enc(u)}`), api(`/player/${enc(u)}/stats`)]);
+    const [player, stats, arc] = await Promise.all([api(`/player/${enc(u)}`), api(`/player/${enc(u)}/stats`), api(`/player/${enc(u)}/games/archives`)]);
     if (!player) throw new Error(t("Account “{u}” not found", { u }));
     PROFILE = { username: player.username || u, player, stats, fetchedAt: Date.now() };
-    const arc = await api(`/player/${enc(u)}/games/archives`);
     let urls = (arc && arc.archives) || [];
     if (SET.historyMonths > 0) urls = urls.slice(-SET.historyMonths);
     const months = SYNC.months || {};
@@ -235,7 +229,7 @@
       u, s: "li", id: g.id, k: "lichess", t: Math.round((g.lastMoveAt || g.createdAt) / 1000), tc: LI_SPEED[g.speed] || g.speed,
       r: g.variant === "standard" ? "chess" : g.variant, c: isW ? "w" : "b", me: me.rating, opp: liName(opp), oR: opp.rating, res, how,
       acc: mine != null ? [mine, theirs != null ? theirs : null] : null,
-      op: (HIST[g.id] && HIST[g.id].ov && HIST[g.id].op) || openingOf("", sans) || (g.opening && g.opening.name ? g.opening.name.split(":")[0] : ""), mv: Math.ceil(sans.split(" ").filter(Boolean).length / 2), ov: 1,
+      op: (HIST[g.id] && HIST[g.id].ov && HIST[g.id].op) || KBOpenings.family("", sans) || (g.opening && g.opening.name ? g.opening.name.split(":")[0] : ""), mv: Math.ceil(sans.split(" ").filter(Boolean).length / 2), ov: 1,
     };
   }
   async function liJson(url) {
@@ -244,13 +238,15 @@
     if (!r.ok) throw new Error(t("Lichess answered with error {n}", { n: r.status }));
     return r.json();
   }
+  const liProfile = (p, name) => ({ username: p.username || name, perfs: p.perfs || {}, count: p.count || {}, createdAt: p.createdAt, title: p.title || "", fetchedAt: Date.now() });
+  const LI_PERFS = [["bullet", "bullet"], ["blitz", "blitz"], ["rapid", "rapid"], ["classical", "classical"], ["correspondence", "daily"]]; // Lichess's name, ours
   // Games come as a stream, one JSON line per game, newest first; only the games since the last sync are asked for
   async function syncLichess(force) {
     const u = liUser(), key = lc(u);
     setSync(t("Loading Lichess profile …"));
     const p = await liJson(`https://lichess.org/api/user/${encodeURIComponent(u)}`);
     if (!p || p.disabled) throw new Error(t("Lichess account “{u}” not found", { u }));
-    LIPROFILE = { username: p.username || u, perfs: p.perfs || {}, count: p.count || {}, createdAt: p.createdAt, title: p.title || "", flair: p.flair || "", fetchedAt: Date.now() };
+    LIPROFILE = liProfile(p, u);
     const done = (SYNC.liSince = SYNC.liSince || {});
     const floor = SET.historyMonths > 0 ? Date.now() - SET.historyMonths * 30.44 * 864e5 : 0;
     const since = !force && done[key] ? Math.max(floor, done[key] - 6 * 3600e3) : floor; // a few hours back: games still running at the last sync
@@ -444,9 +440,9 @@
   function latestCard() {
     const g = hist().slice().sort((a, b) => b.t - a.t)[0];
     if (!g) return "";
-    const done = !!GAMES[g.id], res = { w: t("Win"), l: t("Loss"), d: t("Draw") }[g.res];
+    const done = !!GAMES[g.id];
     return `<div class="card latest"><div><small class="muted">${t("Your latest game")}</small>
-      <div class="latest-main"><span class="pill ${g.res}">${res}</span><b>${t("vs {opp}", { opp: esc(g.opp) })}</b> <span class="muted">(${g.oR || "?"})</span></div>
+      <div class="latest-main"><span class="pill ${g.res}">${resWord(g.res)}</span><b>${t("vs {opp}", { opp: esc(g.opp) })}</b> <span class="muted">(${g.oR || "?"})</span></div>
       <div class="muted">${new Date(g.t * 1000).toLocaleString(KB_I18N.locale(), { dateStyle: "medium", timeStyle: "short" })} · ${MODES[g.tc] || g.tc} · ${g.c === "w" ? t("White") : t("Black")}</div></div>
       ${isLi(g) && !window.KB_WEB ? `<a class="btn primary" target="_blank" rel="noopener" href="${glink(g)}">${t("Open on Lichess")} ↗</a>` : `<a class="btn primary" ${TARGET} href="${glink(g)}">${done ? t("View analysis") : t("Analyse now")}</a>`}</div>`;
   }
@@ -476,10 +472,9 @@
   function favCard() {
     const F = favs(), L = hist().filter((g) => F[g.id]).sort((a, b) => F[b.id] - F[a.id]);
     if (!L.length) return "";
-    const res = { w: t("Win"), l: t("Loss"), d: t("Draw") };
     const n = wopt("favs").n;
     return `<div class="card"><h2>${t("Favourite games")}</h2><ul class="fav-list">${L.slice(0, n).map((g) => `<li>${favBtn(g)}
-      <a ${TARGET} href="${glink(g)}"><span class="pill ${g.res}">${res[g.res]}</span> <b>${esc(g.opp)}</b> <span class="muted">(${g.oR || "?"}) · ${new Date(g.t * 1000).toLocaleDateString(KB_I18N.locale())} · ${MODES[g.tc] || g.tc}</span></a></li>`).join("")}</ul>
+      <a ${TARGET} href="${glink(g)}"><span class="pill ${g.res}">${resWord(g.res)}</span> <b>${esc(g.opp)}</b> <span class="muted">(${g.oR || "?"}) · ${new Date(g.t * 1000).toLocaleDateString(KB_I18N.locale())} · ${MODES[g.tc] || g.tc}</span></a></li>`).join("")}</ul>
       ${L.length > n ? `<a class="btn sm" href="#games/favs">${t("All {n} favourites", { n: L.length })}</a>` : ""}</div>`;
   }
   function noAccount() {
@@ -535,11 +530,11 @@
     }).join("") : "";
     if (showLi() && LIPROFILE) {
       // Lichess gives no win/loss record per mode: the counts come from the loaded history
-      cards += [["bullet", "bullet"], ["blitz", "blitz"], ["rapid", "rapid"], ["classical", "classical"], ["correspondence", "daily"]].map(([pk, k]) => {
+      cards += LI_PERFS.map(([pk, k]) => {
         const pf = LIPROFILE.perfs[pk];
         if (!pf || !pf.games || pf.prov) return "";
         const L = Object.values(HIST).filter((g) => mineH(g) && isLi(g) && g.tc === k && g.r === "chess");
-        const rec = { win: L.filter((g) => g.res === "w").length, draw: L.filter((g) => g.res === "d").length, loss: L.filter((g) => g.res === "l").length };
+        const r = wdl(L), rec = { win: r.W, draw: r.D, loss: r.L };
         return card(MODES[k] || k, pf.rating, true, k, null, rec);
       }).join("");
     }
@@ -549,7 +544,7 @@
   }
   function statsBlock(list = filtered()) {
     if (!list.length) return { kpis: { full: 1, html: `<div class="card empty"><p>${filt.mode === "all" ? t("No games in this period.") : t("No games in this period / mode.")}</p></div>` } };
-    const W = list.filter((g) => g.res === "w").length, D = list.filter((g) => g.res === "d").length, L = list.filter((g) => g.res === "l").length;
+    const { W, D, L } = wdl(list);
     const asW = list.filter((g) => g.c === "w"), asB = list.filter((g) => g.c === "b");
     const accs = list.map(accOf).filter((v) => v != null);
     const modeCounts = {}; list.forEach((g) => (modeCounts[g.tc] = (modeCounts[g.tc] || 0) + 1));
@@ -641,9 +636,11 @@
   }
   // the widgets with their own period are drawn from their own list of games, with a small label for the period
   function ownPeriod(W, ids) {
+    const blocks = new Map(); // several widgets may share a period
     ids.forEach((id) => {
       const p = wopt(id).period; if (!p) return;
-      const list = filtered(p), b = list.length ? { ...statsBlock(list), ...extraBlock(list) } : {};
+      if (!blocks.has(p)) { const list = filtered(p); blocks.set(p, list.length ? { ...statsBlock(list), ...extraBlock(list) } : {}); }
+      const b = blocks.get(p);
       const label = PERIOD()[2].find(([v]) => v === p)[1], tag = ` <span class="src-tag" title="${esc(t("Own period of this widget"))}">${esc(label)}</span>`;
       const html = b[id] && b[id].html;
       W[id] = { html: html ? (html.includes("</h2>") ? html.replace("</h2>", tag + "</h2>") : `<div class="w-tag">${tag}</div>${html}`) : `<div class="card"><h2>${t(WMAP[id].name)}${tag}</h2><p class="muted">${t("No games in this period.")}</p></div>` };
@@ -741,7 +738,7 @@
   function ratingChoices() {
     const out = [], st = (PROFILE && PROFILE.stats) || {};
     if (user()) Object.entries(MODES).forEach(([k, name]) => { const s = st["chess_" + k]; if (s && s.last) out.push({ key: "cc:" + k, name: name + (liUser() ? " · chess.com" : ""), r: s.last.rating }); });
-    if (liUser() && LIPROFILE) [["bullet", "bullet"], ["blitz", "blitz"], ["rapid", "rapid"], ["classical", "classical"], ["correspondence", "daily"]].forEach(([pk, k]) => { const pf = LIPROFILE.perfs && LIPROFILE.perfs[pk]; if (pf && pf.games && !pf.prov) out.push({ key: "li:" + k, name: (MODES[k] || k) + (user() ? " · Lichess" : ""), r: pf.rating }); });
+    if (liUser() && LIPROFILE) LI_PERFS.forEach(([pk, k]) => { const pf = LIPROFILE.perfs && LIPROFILE.perfs[pk]; if (pf && pf.games && !pf.prov) out.push({ key: "li:" + k, name: (MODES[k] || k) + (user() ? " · Lichess" : ""), r: pf.rating }); });
     return out;
   }
   function goalCard() {
@@ -885,7 +882,7 @@
     const move = () => { if (D && D.on) D.el.style.transform = `translate(${D.x - D.x0}px, ${D.y - D.y0}px) scale(1.02)`; };
     const lift = () => {
       const el = D.el, r = el.getBoundingClientRect();
-      D.dx = D.x0 - r.left; D.dy = D.y0 - r.top; D.w = r.width; D.h = r.height; D.left = r.left; D.top = r.top;
+      D.dx = D.x0 - r.left; D.dy = D.y0 - r.top; D.w = r.width; D.h = r.height;
       const hole = document.createElement("div");
       hole.className = "w-hole" + (el.classList.contains("full") ? " full" : ""); hole.style.height = r.height + "px";
       grid.insertBefore(hole, el); D.hole = hole;
@@ -1020,6 +1017,7 @@
   }
   const MONTHS = {}; // monthly archives already loaded in this session
   // Analyses one game of the history and saves it (pgn: when already loaded)
+  const engineCfg = (workers) => ({ workers, model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
   async function analyseOne(h, engine, cache, onProgress, isCancelled, pgn) {
     if (!pgn && isLi(h)) pgn = await liPgn(h.id);
     else if (!pgn) { const g = (await monthArchive(user(), h.t, MONTHS)).find((x) => String(x.url).endsWith("/" + h.id)); pgn = g && g.pgn; }
@@ -1036,7 +1034,7 @@
     batch = { running: true, progress: 0, text: t("Starting engine …"), cancel: false };
     refreshAnalysis();
     // "Maximum speed" is for this run only: all cores instead of the chosen preset
-    const cfg = { workers: SET.batchMax ? Math.max(2, CORES) : (PRESETS[SET.preset] || PRESETS.balanced).workers, model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive };
+    const cfg = engineCfg(SET.batchMax ? Math.max(2, CORES) : (PRESETS[SET.preset] || PRESETS.balanced).workers);
     let engine = null, failed = "";
     const store = await chrome.storage.local.get("fgr-poscache");
     const cache = store["fgr-poscache"] || {};
@@ -1161,18 +1159,15 @@
       for (const k of ["rapid", "blitz", "daily", "bullet"]) { const x = s["chess_" + k]; if (x && x.last && x.last.rating) return x.last.rating; }
       const h = Object.values(HIST).filter(mineH).sort((a, b) => b.t - a.t)[0]; return h ? h.me : 0;
     },
-    maia: () => SET.maia !== false,
     storage: { get: async () => (await chrome.storage.local.get("train")).train, set: (v) => chrome.storage.local.set({ train: v }) },
     go: (sub) => goTraining(sub),
-    noMistakes: () => `<div style="max-width:360px;margin:12px auto 0">${batchPanel()}</div>`,
     background: {
       pending: () => (batch && batch.running ? 0 : todoIds().filter((id) => !BG_FAILED.has(id)).length),
-      start: async () => {},
       async next(onProgress, isCancelled) {
         const id = todoIds().find((x) => !BG_FAILED.has(x)), h = id && HIST[id];
         if (!h) return null;
         onProgress(0, h.opp);
-        if (!bgEngine) bgEngine = await FGRCore.openEngine({ workers: PRESETS.eco.workers, model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
+        if (!bgEngine) bgEngine = await FGRCore.openEngine(engineCfg(PRESETS.eco.workers));
         const cache = (await chrome.storage.local.get("fgr-poscache"))["fgr-poscache"] || {};
         try { await analyseOne(h, bgEngine, cache, (p) => onProgress(p, h.opp), isCancelled); }
         catch (e) { if (isCancelled()) throw e; BG_FAILED.add(id); if (/^engine:/.test(e.message)) throw e; } // an unreadable game is skipped
@@ -1244,7 +1239,7 @@
           const p = await liJson(`https://lichess.org/api/user/${encodeURIComponent(g.name)}`);
           if (!p || p.disabled) throw new Error(t("Lichess account “{u}” not found", { u: g.name }));
           g.name = p.username || g.name; addRecent("li", g.name);
-          g.liprofile = { username: g.name, perfs: p.perfs || {}, count: p.count || {}, createdAt: p.createdAt, title: p.title || "", flair: p.flair || "", fetchedAt: Date.now() };
+          g.liprofile = liProfile(p, g.name);
           paint();
         }
         // Lichess sends a game stream at roughly 20 games a second: read it as it comes and redraw now and then,
@@ -1351,7 +1346,7 @@
       const a = GAMES[g.id], an = a && a.cnt && a.cnt[g.c] || {};
       const cc = g.acc && g.acc[0] != null;
       return `<tr><td>${favBtn(g)}<b>${plink(g)}</b> <span class="muted">(${g.oR || "?"})</span><div class="muted">${new Date(g.t * 1000).toLocaleDateString(KB_I18N.locale())} · ${MODES[g.tc] || g.tc}${g.r !== "chess" ? " · " + esc(g.r) : ""}${both() && SET.source === "all" ? ` · ${isLi(g) ? "Lichess" : "chess.com"}` : ""} · ${g.c === "w" ? t("White") : t("Black")}</div></td>
-      <td><span class="pill ${g.res}">${{ w: t("Win"), l: t("Loss"), d: t("Draw") }[g.res]}</span><div class="muted">${HOW[g.how] || esc(g.how)}</div></td>
+      <td><span class="pill ${g.res}">${resWord(g.res)}</span><div class="muted">${HOW[g.how] || esc(g.how)}</div></td>
       <td>${g.me || "–"}</td>
       <td><span class="acc-n">${f1(accOf(g))}</span>${cc ? ` <span class="muted">/ ${f1(g.acc[1])}</span>` : ""}<div class="muted">${cc ? (isLi(g) ? "Lichess" : "chess.com") : a ? t("local") : ""}</div></td>
       <td>${a ? `<span style="color:#fa412d">${an.blunder || 0}</span> · <span style="color:#ffa459">${an.mistake || 0}</span> · <span style="color:#ff7769">${an.miss || 0}</span>` : `<span class="muted">–</span>`}</td>
@@ -1369,9 +1364,7 @@
     const fo = $("#favOnly");
     if (fo) { if (REAL) fo.hidden = true; fo.onclick = () => { favOnly = !favOnly; fo.classList.toggle("primary", favOnly); fo.setAttribute("aria-pressed", String(favOnly)); shown = 100; if (!favOnly && location.hash === "#games/favs") history.replaceState(null, "", "#games"); renderGamesTable(); }; }
     if ($("#exportBtn")) $("#exportBtn").onclick = () => {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([JSON.stringify({ history: hist(), analyses: Object.values(GAMES) }, null, 2)], { type: "application/json" }));
-      a.download = "kibitz-export.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      saveFile("kibitz-export.json", JSON.stringify({ history: hist(), analyses: Object.values(GAMES) }, null, 2), "application/json");
     };
     renderGamesTable();
   }
@@ -1540,10 +1533,7 @@
   function exportSettings() {
     const settings = plain(SET); DEVICE_KEYS.forEach((k) => delete settings[k]);
     const file = { app: "rechess", kind: "settings", version: 1, exported: new Date().toISOString(), settings, board: KBBoard.prefs(), recentPlayers: recentPlayers() }; // board and sound live in this browser's own storage
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
-    a.download = `rechess-settings-${new Date().toISOString().slice(0, 10)}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    saveFile(`rechess-settings-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(file, null, 2), "application/json");
     toast(t("Settings exported"));
   }
   async function importSettings(text) {
@@ -1646,9 +1636,7 @@
     ].join("\r\n") + "\r\n";
   }
   function saveAccFile() {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([accountText(SACC)], { type: "text/plain;charset=utf-8" }));
-    a.download = "rechess-sync-account.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    saveFile("rechess-sync-account.txt", accountText(SACC), "text/plain;charset=utf-8");
     SACC = { ...SACC, saved: true }; saveAcc(); paintSync(true);
   }
   // the status line in the Sync tab
@@ -1858,11 +1846,11 @@
   // ---------- Update notice (looks at the latest GitHub release, at most once an hour) ----------
   const vnum = (v) => String(v).replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
   const vNewer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+  // the version in the extension's folder: newer than the running one after the files were replaced without a reload
+  const diskVersion = async () => { try { return (await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json()).version; } catch { return null; } };
   // what runs, what lies in the folder, and the newest release (asked at most once an hour unless forced)
   async function updState(force) {
-    const cur = chrome.runtime.getManifest().version;
-    let disk = null;
-    try { disk = (await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json()).version; } catch { /* not readable: skip */ }
+    const cur = chrome.runtime.getManifest().version, disk = await diskVersion();
     const { upd } = await chrome.storage.local.get("upd");
     let info = upd, err = "";
     if (force || !info || Date.now() - info.at > 3600e3) {
@@ -1917,12 +1905,8 @@
     if (window.KB_WEB) return;
     const { updNote } = await chrome.storage.local.get("updNote");
     if (updNote) { await chrome.storage.local.remove("updNote"); toast(t("Rechess was updated to {v}.", { v: updNote })); }
-    const cur = chrome.runtime.getManifest().version, num = (v) => String(v).replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
-    const newer = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
-    // files replaced by hand but the extension not reloaded: the folder already holds a newer version than the one running
-    let disk = null;
-    try { disk = (await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json()).version; } catch { /* not readable: skip */ }
-    if (disk && newer(disk, cur)) {
+    const cur = chrome.runtime.getManifest().version, disk = await diskVersion();
+    if (disk && vNewer(disk, cur)) {
       $("#updText").textContent = t("Rechess {v} is already in your folder, but {c} is still running. Reload the extension to start it.", { v: disk, c: cur });
       const go = $("#updGo"); go.hidden = false; go.textContent = t("Reload now");
       go.onclick = async () => { await chrome.storage.local.set({ updDone: disk }); chrome.runtime.reload(); };
@@ -1932,7 +1916,7 @@
     }
     if (SET.updNotice === false) return;
     const { info } = await updState(false);
-    if (!info || info.dismissed || !newer(info.tag, cur)) return;
+    if (!info || info.dismissed || !vNewer(info.tag, cur)) return;
     $("#updText").textContent = t("Rechess {v} is available (you have {c}).", { v: info.tag.replace(/^v/, ""), c: cur });
     const a = $("#updLink"); a.href = /^https:\/\/github\.com\//.test(info.url) ? info.url : "https://github.com/wladermisch/rechess/releases/latest"; a.textContent = t("Download update");
     $("#updClose").onclick = async () => { $("#updBar").hidden = true; await chrome.storage.local.set({ upd: { ...info, dismissed: true } }); };
@@ -1963,6 +1947,8 @@
     if (v !== "training" && TRAINING.isOpen() && hash !== lastHash) TRAINING.close(true); // browser back while a puzzle is open
     if (v !== "training") TRAINING.stopBackground();
     lastHash = hash;
+    // these share element ids (search field, filters, table) and are drawn anew when opened: only the open one stays in the page
+    ["overview", "games", "player"].forEach((x) => { if (x !== v) $("#view-" + x).innerHTML = ""; });
     $("#view-" + v).innerHTML = { overview: viewOverview, performance: viewPerformance, training: () => TRAINING.view(sub), games: () => viewGames(sub), settings: () => viewSettings(sub), player: viewPlayer }[v]();
     updateChip();
     if (v === "games") bindGames();
@@ -2046,7 +2032,8 @@
     if (REAL) { if (ch.settings && ch.settings.newValue) REAL.SET = { ...DEFAULTS, ...ch.settings.newValue }; if (ch.account || ch.games || ch.liaccount) { leaveGuest(); await load(); route(); } return; }
     if (ch.settings && ch.settings.newValue) SET = { ...DEFAULTS, ...ch.settings.newValue }; // changed in the panel on chess.com
     if (batch && batch.running) return;
-    if (ch.account || ch.games || ch.liaccount) { await load(); if (!location.hash.startsWith("#settings") && !location.hash.startsWith("#training")) route(); } // Training redraws itself
+    if (ch.account || ch.liaccount) await load(); else if (ch.games) GAMES = ch.games.newValue || {};
+    if (ch.account || ch.games || ch.liaccount) { if (!location.hash.startsWith("#settings") && !location.hash.startsWith("#training")) route(); } // Training redraws itself
     // a name just detected on chess.com or lichess.org: load its games right away
     if ((ch.account || ch.liaccount) && anyUser() && ((SYNC.user || "") !== user() || (SYNC.li || "") !== liUser())) sync(false);
   });

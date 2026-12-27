@@ -101,7 +101,7 @@ async function account(req, db, cfg, ip, create) {
     await db.run("DELETE FROM newacc WHERE day < ?", day - 2);
   }
   await db.run("INSERT INTO accounts (key, created, seen) VALUES (?, ?, ?)", key, now, now);
-  return { key, created: true };
+  return { key };
 }
 
 export async function handle(req, db, cfg, ip) {
@@ -173,11 +173,7 @@ export async function handle(req, db, cfg, ip) {
 
     if (path === "/api/v1/account" && req.method === "DELETE") {
       const a = await account(req, db, cfg, ip, false); if (a.err) return a.err;
-      if (!a.none) {
-        await db.run("DELETE FROM items WHERE key = ?", a.key);
-        await db.run("DELETE FROM settings WHERE key = ?", a.key);
-        await db.run("DELETE FROM accounts WHERE key = ?", a.key);
-      }
+      if (!a.none) await dropAccount(db, a.key);
       return json({ deleted: true });
     }
     return fail(404, "not-found");
@@ -186,14 +182,15 @@ export async function handle(req, db, cfg, ip) {
   }
 }
 
+// everything stored for an account
+async function dropAccount(db, key) {
+  for (const table of ["items", "settings", "accounts"]) await db.run(`DELETE FROM ${table} WHERE key = ?`, key);
+}
+
 // Accounts nobody used for a long time (only if the host asked for it)
 export async function cleanup(db, cfg) {
   if (!cfg.deleteAfterDays) return 0;
   const old = await db.all("SELECT key FROM accounts WHERE seen < ?", Date.now() - cfg.deleteAfterDays * 86400000);
-  for (const { key } of old) {
-    await db.run("DELETE FROM items WHERE key = ?", key);
-    await db.run("DELETE FROM settings WHERE key = ?", key);
-    await db.run("DELETE FROM accounts WHERE key = ?", key);
-  }
+  for (const { key } of old) await dropAccount(db, key);
   return old.length;
 }

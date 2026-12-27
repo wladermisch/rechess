@@ -60,6 +60,14 @@
   }
 
   // moves: chess.js-Züge (verbose), pos: [{fen, terminal, mate, lines}] je Stellung (n+1)
+  // Kalibriert an 29 echten chess.com-Auswertungen (hohe und niedrige Genauigkeit):
+  // mittlere Abweichung ~5 Punkte. Die Lichess-Formel lag bei schwächeren Partien ~13 Punkte zu hoch.
+  function moveAcc(wpB, wpA) {
+    const d = Math.max(0, (wpB - wpA) * 100);
+    return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.1112 * Math.pow(d, 0.8)) - 3.1669));
+  }
+  // Mittelwert aus arithmetischem und harmonischem Mittel (bestraft einzelne Patzer stärker)
+  const meanAcc = (a) => (a.length ? (a.reduce((x, y) => x + y, 0) / a.length + a.length / a.reduce((s, x) => s + 1 / Math.max(x, 1), 0)) / 2 : null);
   function classify(moves, pos) {
     const out = [];
     let book = true;
@@ -85,17 +93,10 @@
       if (book && i < 10 && ["best", "excellent"].includes(c) && Math.abs(effCp(before.lines[0] || { cp: 0 })) < 80) c = "book";
       else book = false;
       out.push(c);
-      // Kalibriert an 29 echten chess.com-Auswertungen (hohe und niedrige Genauigkeit):
-      // mittlere Abweichung ~5 Punkte. Die Lichess-Formel lag bei schwächeren Partien ~13 Punkte zu hoch.
-      const d = Math.max(0, (wpB - wpA) * 100);
-      m._acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.1112 * Math.pow(d, 0.8)) - 3.1669));
+      m._acc = moveAcc(wpB, wpA);
     });
     const acc = {};
-    for (const col of ["w", "b"]) {
-      const a = moves.filter((m) => m.color === col).map((m) => m._acc);
-      // Mittelwert aus arithmetischem und harmonischem Mittel (bestraft einzelne Patzer stärker)
-      acc[col] = a.length ? (a.reduce((x, y) => x + y, 0) / a.length + a.length / a.reduce((s, x) => s + 1 / Math.max(x, 1), 0)) / 2 : null;
-    }
+    for (const col of ["w", "b"]) acc[col] = meanAcc(moves.filter((m) => m.color === col).map((m) => m._acc));
     return { cls: out, acc };
   }
 
@@ -212,12 +213,9 @@
   function finish(headers, moves, fens, pos) {
     const { cls, acc } = classify(moves, pos);
     return {
-      headers, plies: moves.length, acc, cnt: counts(moves, cls), moments: moments(moves, pos, cls), phase: phases(moves, fens),
+      ...packReview({ headers, moves, fens, cls, pos }), // komplette Daten zum erneuten Öffnen ohne Neuberechnung
+      plies: moves.length, acc, cnt: counts(moves, cls), moments: moments(moves, pos, cls), phase: phases(moves, fens),
       graph: pos.map((_, i) => Math.round(wpWhite(fens, pos, i) * 100)),
-      // Für die Web-App: komplette Daten zum erneuten Öffnen ohne Neuberechnung
-      cls, fens,
-      moves: moves.map((m) => ({ san: m.san, from: m.from, to: m.to, promotion: m.promotion || "", color: m.color })),
-      pos: pos.map((p) => ({ terminal: p.terminal, mate: p.mate, lines: (p.lines || []).map((l) => ({ uci: l.uci, cp: l.cp, mate: l.mate })) })),
     };
   }
 
@@ -360,5 +358,5 @@
     book: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M2.800 5.200C6 4 9.300 4.400 12 6.400c2.700-2 6-2.400 9.200-1.200V19c-3.200-1.200-6.500-.8-9.200 1.200C9.300 18.200 6 17.800 2.800 19z"/><path stroke="#a88865" stroke-width="1.600" d="M12 7v12.500"/></svg>`,
     miss: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="3.400" stroke-linecap="round" d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg>`,
   };
-  window.FGRCore = { ICON, SITE, ideas, classify, packReview, packShare, unpackShare, toPgn, counts, moments, phases, wp, effCp, wpStm, openEngine, analyseGame, fenKey, needDepth, cacheGet, cachePut, cacheTrim };
+  window.FGRCore = { ICON, SITE, ideas, classify, moveAcc, meanAcc, sanOfUci, packReview, packShare, unpackShare, toPgn, counts, moments, phases, wp, effCp, wpStm, openEngine, analyseGame, fenKey, needDepth, cacheGet, cachePut, cacheTrim };
 })();

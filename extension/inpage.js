@@ -31,18 +31,14 @@
     if (!r || !r.ok) throw new Error((r && r.error) || t("Network error"));
     return r.data;
   }
-  const { effCp, wp, cacheGet, cachePut, cacheTrim, needDepth } = FGRCore;
+  const { effCp, wp, cacheGet, cachePut, cacheTrim, needDepth, sanOfUci: sanOf } = FGRCore;
   const stm = (fen) => fen.split(" ")[1];
-  function wpStm(i) {
-    const p = S.pos[i];
-    if (p.terminal) return p.mate ? 0 : 0.5;
-    return wp(effCp(p.lines[0]));
-  }
-  const hasEval = (i) => S.pos[i] && (S.pos[i].terminal || S.pos[i].lines.length);
-  const wpWhite = (i) => (stm(S.fens[i]) === "w" ? wpStm(i) : 1 - wpStm(i));
-  // the same for any position (also those of your own line)
+  // for any position (also those of your own line)
   const posHas = (p) => !!p && (p.terminal || (p.lines && p.lines.length > 0));
   const posWhite = (p) => { const x = p.terminal ? (p.mate ? 0 : 0.5) : wp(effCp(p.lines[0])); return stm(p.fen) === "w" ? x : 1 - x; };
+  // for a ply of the game
+  const hasEval = (i) => posHas(S.pos[i]);
+  const wpWhite = (i) => posWhite(S.pos[i]);
   const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 
   // chess.com's compact move list: two characters per move (from, to), promotions use codes above 63
@@ -155,20 +151,18 @@
   // Leistungsstufen: Anzahl paralleler Engines (jede analysiert andere Stellungen)
   const CORES = navigator.hardwareConcurrency || 4;
   const PRESETS = {
-    eco: { name: "Sparsam", workers: () => 2 },
-    balanced: { name: "Ausgewogen", workers: () => Math.max(2, Math.ceil(CORES / 2)) },
-    max: { name: "Maximal", workers: () => Math.max(2, CORES - 1) },
+    eco: 2,
+    balanced: Math.max(2, Math.ceil(CORES / 2)),
+    max: Math.max(2, CORES - 1),
   };
   // Einstellungen (vom Dashboard geteilt, in chrome.storage.local)
-  const SET = { depth: 14, preset: "balanced", model: "lite", quick: true, quickDepth: 8, decisive: 1500, maia: true, hideEngineRow: true };
+  const SET = { depth: 14, preset: "balanced", model: "lite", quick: true, quickDepth: 8, decisive: 1500, maia: true };
   const getPreset = () => (PRESETS[SET.preset] ? SET.preset : "balanced");
   async function loadSettings() {
     const r = await chrome.storage.local.get("settings");
     Object.assign(SET, r.settings || {});
     S.depth = SET.depth;
   }
-  // chess.com's engine switch: on the game page, and (only while Rechess is open) on the analysis page
-  const ENGINE_ROW = ".evaluation-settings-component,body.fgr-open .engine-lines-with-options-component{display:none!important}";
   // writes only what was changed here, everything else (widgets, accounts …) may have changed in the dashboard meanwhile
   async function saveSettings(change) {
     Object.assign(SET, change);
@@ -178,10 +172,7 @@
   // switches in the dashboard take effect right away
   chrome.storage.onChanged.addListener((ch) => {
     if (!ch.settings || !ch.settings.newValue) return;
-    const n = ch.settings.newValue;
-    Object.assign(SET, n);
-    const st = document.getElementById("fgr-style");
-    if (st) st.textContent = st.textContent.replace(ENGINE_ROW, "") + (SET.hideEngineRow !== false ? ENGINE_ROW : "");
+    Object.assign(SET, ch.settings.newValue);
     if (SET.maia === false && MAIA.port) { try { MAIA.port.disconnect(); } catch {} MAIA.port = null; MAIA.ok = null; } // frees the Maia worker
     if (ui) maiaUpdate();
   });
@@ -228,7 +219,7 @@
     } catch { if (my === MAIA.seq && ui) box.hidden = true; }
   }
 
-  const openEngine = () => FGRCore.openEngine({ workers: PRESETS[getPreset()].workers(), model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
+  const openEngine = (workers = PRESETS[getPreset()]) => FGRCore.openEngine({ workers, model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
 
   // Started while the game is still loading, so both waits overlap. runAnalysis takes it over; dropWarm closes an unused one.
   let warm = null;
@@ -287,11 +278,6 @@
     saveGame();
   }
 
-  function counts() {
-    const cnt = { w: {}, b: {} };
-    S.moves.forEach((m, i) => (cnt[m.color][S.cls[i]] = (cnt[m.color][S.cls[i]] || 0) + 1));
-    return cnt;
-  }
   // Abgeschlossene Analyse fürs Dashboard merken
   async function saveGame() {
     if (!S.gameId) return;
@@ -299,7 +285,7 @@
     const rec = {
       id: S.gameId, kind: S.gameKind || "live", white: H.White, black: H.Black, result: H.Result, date: H.Date,
       tc: H.TimeControl, event: H.Event, eco: H.ECO, ecoUrl: H.ECOUrl, whiteElo: H.WhiteElo, blackElo: H.BlackElo,
-      termination: H.Termination, plies: S.moves.length, acc: S.acc, cnt: counts(), depth: S.depth, preset: getPreset(),
+      termination: H.Termination, plies: S.moves.length, acc: S.acc, cnt: FGRCore.counts(S.moves, S.cls), depth: S.depth, preset: getPreset(),
       model: SET.model, ts: Date.now(), graph: S.pos.map((_, i) => Math.round(wpWhite(i) * 100)),
       moments: FGRCore.moments(S.moves, S.pos, S.cls), phase: FGRCore.phases(S.moves, S.fens),
     };
@@ -424,12 +410,12 @@
     overlay.innerHTML = `<div class="fgr-eval"><div class="fgr-eval-black"></div><span class="fgr-eval-t"></span></div>
       <svg class="fgr-arrows" viewBox="0 0 8 8"></svg><div class="fgr-badge"></div>`;
     chessboard.appendChild(overlay);
-    // while Rechess is open: no chess.com veil over the board after a test move, optionally hide chess.com's own engine row
+    // while Rechess is open: no chess.com veil over the board after a test move (content.js hides chess.com's own engine row)
     const st = document.createElement("style");
     st.id = "fgr-style";
     // chess.com's light veil marks "you are playing your own moves" – it stays then, but must not linger on the real game
     st.textContent = `body:not(.fgr-var) .board.analysis-overlay::before{display:none!important}
-      body.fgr-open #board-layout-sidebar :is(.quick-analysis-component, .quick-analysis-animated-tally-component, .game-review-buttons-component, .coach-nudge-game-review-quick-analysis, .coach-nudge-game-review-game-review){display:none!important}` + (SET.hideEngineRow !== false ? ENGINE_ROW : "");
+      body.fgr-open #board-layout-sidebar :is(.quick-analysis-component, .quick-analysis-animated-tally-component, .game-review-buttons-component, .coach-nudge-game-review-quick-analysis, .coach-nudge-game-review-game-review){display:none!important}`;
     document.head.appendChild(st);
     ui = { host, shadow, overlay, sidebar, $, chessboard };
     return true;
@@ -454,9 +440,6 @@
     const v = (s * l.cp) / 100;
     return (v > 0 ? "+" : "") + v.toFixed(1);
   };
-  function sanOf(fen, uci) {
-    try { return new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san; } catch { return uci; }
-  }
   const PHRASE = { brilliant: "is brilliant", great: "is great", best: "is the best move", excellent: "is excellent", good: "is good", tricky: "is tricky", book: "is a theory move", inaccuracy: "is an inaccuracy", mistake: "is a mistake", miss: "misses a chance", blunder: "is a blunder" };
   const dotHtml = (c) => (c ? `<span class="dot" style="background:${CLS[c].col}">${CLS[c].sym}</span>` : "");
   const accFmt = (v) => (v == null ? "–" : v.toFixed(1));
@@ -465,7 +448,7 @@
     if (!ui) return;
     renderBody();
     renderMini();
-    S.shown = -2; // Overlay neu zeichnen
+    S._okey = ""; // Overlay neu zeichnen
     syncOverlay();
   }
 
@@ -607,7 +590,7 @@
     varBusy = true;
     const token = S.token;
     try {
-      const cache = await loadCache();
+      let cache = null; // read when a position is not known yet: stepping through a known line costs no storage access
       for (let k = 0; k < v.fens.length; k++) {
         if (S.var !== v || token !== S.token) return;
         if (v.pos[k]) continue;
@@ -617,10 +600,11 @@
           const g = new Chess(fen);
           p = { fen, terminal: g.isGameOver(), mate: g.isCheckmate(), lines: [] };
           if (!p.terminal) {
+            cache = cache || (await loadCache());
             const d = needDepth(fen, S.depth);
             let lines = cacheGet(cache, fen, d, SET.model);
             if (!lines) {
-              varEng = varEng || FGRCore.openEngine({ workers: 1, model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
+              varEng = varEng || openEngine(1);
               lines = await (await varEng).analyse(fen, d);
               cachePut(cache, fen, d, SET.model, lines);
             }
@@ -634,7 +618,7 @@
         S._okey = "";
         if (S.cur === OFF && ui) { renderBody(); syncOverlay(); }
       }
-      saveCache(cache);
+      if (cache) saveCache(cache);
     } catch { closeVarEngine(); }
     finally {
       varBusy = false;
@@ -666,7 +650,7 @@
   }
 
   // ---------- Overlay (Eval-Leiste, Symbol, Pfeil) ----------
-  function sqCenter(sq, br, flipped) {
+  function sqCenter(sq, flipped) {
     const f = sq.charCodeAt(0) - 97, r = +sq[1] - 1;
     return [((flipped ? 7 - f : f) + 0.5), ((flipped ? r : 7 - r) + 0.5)];
   }
@@ -682,9 +666,9 @@
     const v = curView();
     ui.overlay.style.display = v ? "" : "none";
     if (!v) return;
-    const key = [S.cur, v.key, flipped, Math.round(br.left - cr.left), Math.round(br.top - cr.top), Math.round(br.width), S.shown === -2].join();
-    if (key === S._okey && S.shown !== -2) return;
-    S._okey = key; S.shown = S.cur;
+    const key = [S.cur, v.key, flipped, Math.round(br.left - cr.left), Math.round(br.top - cr.top), Math.round(br.width)].join();
+    if (key === S._okey) return;
+    S._okey = key;
     const o = ui.overlay;
     const ox = br.left - cr.left, oy = br.top - cr.top;
     o.style.left = ox + "px"; o.style.top = oy + "px"; o.style.width = br.width + "px"; o.style.height = br.height + "px";
@@ -709,7 +693,7 @@
     const badge = o.querySelector(".fgr-badge");
     const c = v.mv && v.cls;
     if (c) {
-      const [cx, cy] = sqCenter(v.mv.to, br, flipped);
+      const [cx, cy] = sqCenter(v.mv.to, flipped);
       const sz = br.width / 8;
       const d = sz * 0.34;
       badge.style.cssText = `display:flex;left:${(cx + 0.5) * sz - d * 0.72}px;top:${(cy - 0.5) * sz - d * 0.28}px;width:${d}px;height:${d}px;background:${CLS[c].col};font-size:${d * 0.5}px`;
@@ -724,7 +708,7 @@
     if (S.showBest !== false && p && p.lines.length && S.cls.length && (v.next || S.cur === OFF)) {
       const u = p.lines[0].uci, m = v.next;
       if (!m || u !== m.from + m.to + (m.promotion || "")) {
-        const [x1, y1] = sqCenter(u.slice(0, 2), br, flipped), [x2, y2] = sqCenter(u.slice(2, 4), br, flipped);
+        const [x1, y1] = sqCenter(u.slice(0, 2), flipped), [x2, y2] = sqCenter(u.slice(2, 4), flipped);
         const a = Math.atan2(y2 - y1, x2 - x1), hl = 0.4;
         const ex = x2 - Math.cos(a) * hl * 0.8, ey = y2 - Math.sin(a) * hl * 0.8;
         svg.innerHTML = `<g opacity=".8" fill="#81b64c" stroke="#81b64c"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke-width=".17" stroke-linecap="round"/><polygon stroke="none" points="${x2},${y2} ${x2 - Math.cos(a - 0.45) * hl},${y2 - Math.sin(a - 0.45) * hl} ${x2 - Math.cos(a + 0.45) * hl},${y2 - Math.sin(a + 0.45) * hl}"/></g>`;

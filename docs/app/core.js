@@ -176,6 +176,13 @@
     return cache;
   }
 
+  // A position is terminal when no move is left, or when it ends the game. A draw by the fifty-move rule or by material in
+  // the middle of a game does not end it: the game went on, so those positions are evaluated like any other.
+  const positions = (fens) => fens.map((fen, i) => {
+    const g = new Chess(fen);
+    return { fen, terminal: g.moves().length === 0 || (i === fens.length - 1 && g.isGameOver()), mate: g.isCheckmate(), lines: [] };
+  });
+
   // Komplette Partie analysieren. cache: Objekt (wird ergänzt), cfg: Engine-Konfiguration.
   async function analyseGame({ pgn, engine, depth, cache, model, onProgress, isCancelled }) {
     const c = new Chess();
@@ -184,10 +191,7 @@
     const moves = c.history({ verbose: true });
     if (!moves.length) throw new Error(typeof t === "function" ? t("No moves") : "No moves");
     const fens = [moves[0].before, ...moves.map((m) => m.after)];
-    const pos = fens.map((fen) => {
-      const g = new Chess(fen);
-      return { fen, terminal: g.isGameOver(), mate: g.isCheckmate(), lines: [] };
-    });
+    const pos = positions(fens);
     const todo = [];
     pos.forEach((p, i) => {
       if (p.terminal) return;
@@ -293,10 +297,7 @@
     if (!moves.length) throw new Error("share: no moves");
     const fens = [moves[0].before, ...moves.map((m) => m.after)];
     const P = String(data.p || "").split(";");
-    const pos = fens.map((fen, i) => {
-      const g = new Chess(fen);
-      return { fen, terminal: g.isGameOver(), mate: g.isCheckmate(), lines: String(P[i] || "").split(",").map(lineOf).filter(Boolean) };
-    });
+    const pos = positions(fens).map((p, i) => ({ ...p, lines: String(P[i] || "").split(",").map(lineOf).filter(Boolean) }));
     if (pos.some((p) => !p.terminal && !p.lines.length)) throw new Error("share: engine lines missing");
     return { ...finish(h, moves, fens, pos), extra: data };
   }

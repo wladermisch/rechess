@@ -113,7 +113,7 @@ input[type=range] { width: 100%; accent-color: var(--indigo); margin: 4px 0 12px
 .bubble .sub { color: var(--mute); font-size: 14px; margin-top: 2px; }
 .bubble .res { float: right; color: var(--mute); font-size: 14px; font-weight: 700; line-height: 26px; }
 .bubble .sub b { font-size: 14px; color: var(--good); font-family: var(--body); }
-.tag { display: inline-block; font-size: 12px; font-weight: 700; color: #fff; padding: 1px 8px; border-radius: 99px; vertical-align: 2px; }
+.tag { display: inline-block; font-size: 12px; font-weight: 700; color: #10132a; padding: 1px 8px; border-radius: 99px; vertical-align: 2px; }
 .pill { display: inline-block; font-size: 12px; font-weight: 700; background: #2a2f4c; padding: 1px 8px; border-radius: 99px; vertical-align: 2px; }
 .acc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
 .acc > div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; display: grid; }
@@ -335,7 +335,7 @@ body.reviewing .info-col { background: var(--grad); }
 .kofibtn, .refreshtxt { display: none; }
 @media (min-width: 900px) {
   body.deskmode:not(.onboarding):not(.tablet) .bar-end { gap: 12px; }
-  body.deskmode:not(.onboarding):not(.tablet) .kofibtn { display: inline-flex; align-items: center; gap: 6px; background: #ff5e5b; border: 1px solid #ff5e5b; color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 580; text-decoration: none; font-size: 14px; }
+  body.deskmode:not(.onboarding):not(.tablet) .kofibtn { display: inline-flex; align-items: center; gap: 6px; background: #ff5e5b; border: 1px solid #ff5e5b; color: #2a0b0a; padding: 8px 14px; border-radius: 8px; font-weight: 580; text-decoration: none; font-size: 14px; }
   body.deskmode:not(.onboarding):not(.tablet) .kofibtn:hover { background: #ff7a77; border-color: #ff7a77; }
   body.deskmode:not(.onboarding):not(.tablet) .refreshtxt { display: inline-flex; align-items: center; background: transparent; border: 1px solid #343c6b; color: var(--ivory); padding: 8px 14px; border-radius: 8px; font-weight: 580; font-size: 14px; cursor: pointer; }
   body.deskmode:not(.onboarding):not(.tablet) .refreshtxt:hover { background: var(--surface); }
@@ -365,7 +365,7 @@ body.reviewing .info-col { background: var(--grad); }
   .dchip .av { width: 26px; height: 26px; font-size: 12px; }
   .dbtn { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid #343c6b; color: var(--ivory); padding: 8px 14px; border-radius: 8px; font: inherit; font-weight: 580; text-decoration: none; }
   .dbtn:hover { background: #1d2347; border-color: #4a5489; }
-  .dbtn.kofi { background: #ff5e5b; border-color: #ff5e5b; color: #fff; }
+  .dbtn.kofi { background: #ff5e5b; border-color: #ff5e5b; color: #2a0b0a; }
   .dbtn.kofi:hover { background: #ff7a77; border-color: #ff7a77; }
   body.deskmode.reviewing main { padding: 20px 32px 0; }
 }

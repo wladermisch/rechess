@@ -505,10 +505,10 @@
       <a class="btn sm" style="margin-left:auto" target="_blank" rel="noopener" href="https://www.chess.com/member/${esc(PROFILE.username)}">${t("Profile")} ↗</a></div>`;
   }
   function filterBar() {
-    const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("")}</select>`;
-    return `<div class="filters"><span class="muted">${t("Period")}</span>${sel("fPeriod", [["30", t("30 days")], ["90", t("90 days")], ["365", t("12 months")], ["all", t("All time")]], filt.period)}
-      <span class="muted">${t("Mode")}</span>${sel("fMode", [["all", t("All")], ...Object.entries(MODES)], filt.mode)}
-      ${both() ? `<span class="muted">${t("Source")}</span>${sel("fSrc", [["all", t("chess.com + Lichess")], ["cc", "chess.com"], ["li", "Lichess"]], SET.source)}` : ""}
+    const sel = (id, opts, cur, label) => `<select id="${id}" aria-label="${label}">${opts.map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    return `<div class="filters"><span class="muted">${t("Period")}</span>${sel("fPeriod", [["30", t("30 days")], ["90", t("90 days")], ["365", t("12 months")], ["all", t("All time")]], filt.period, t("Period"))}
+      <span class="muted">${t("Mode")}</span>${sel("fMode", [["all", t("All")], ...Object.entries(MODES)], filt.mode, t("Mode"))}
+      ${both() ? `<span class="muted">${t("Source")}</span>${sel("fSrc", [["all", t("chess.com + Lichess")], ["cc", "chess.com"], ["li", "Lichess"]], SET.source, t("Source"))}` : ""}
       <span class="muted" style="margin-left:auto">${t("{n} games in history", { n: hist().length })}</span>${REAL ? "" : `<button class="btn sm" id="custBtn">${t("Customise")}</button>`}</div>`;
   }
   function ratingCards() {
@@ -1285,7 +1285,7 @@
       <div class="card" style="margin-top:16px"><div class="custom-head"><div><h2 style="margin:0">${t("Games of {name}", { name: esc(g.name) })}</h2><p style="margin:4px 0 8px">${span} ${t("Click a game to analyse it, or an opponent to look at them.")}</p>${err}</div>
       ${g.more ? `<button class="btn" id="guestMore" ${g.loading ? "disabled" : ""}>${g.loading ? t("Loading …") : t("Load older games")}</button>` : ""}</div>
       <div class="table-tools"><input type="text" id="q" placeholder="${t("Search opponent, opening …")}" value="${esc(query)}">
-      <select id="sort"><option value="t">${t("Newest first")}</option><option value="acc">${t("Best accuracy")}</option><option value="accAsc">${t("Worst accuracy")}</option><option value="opp">${t("Strongest opponents")}</option></select></div><div id="gamesTable"></div></div>`;
+      <select id="sort" aria-label="${t("Sort by")}"><option value="t">${t("Newest first")}</option><option value="acc">${t("Best accuracy")}</option><option value="accAsc">${t("Worst accuracy")}</option><option value="opp">${t("Strongest opponents")}</option></select></div><div id="gamesTable"></div></div>`;
   }
   function bindPlayer() {
     bindOverview();
@@ -1328,7 +1328,7 @@
     if (sub === "favs") favOnly = true;
     return `<div class="card"><div class="table-tools">
       <input type="text" id="q" placeholder="${t("Search opponent, opening …")}" value="${esc(query)}">
-      <select id="sort"><option value="t">${t("Newest first")}</option><option value="acc">${t("Best accuracy")}</option><option value="accAsc">${t("Worst accuracy")}</option><option value="opp">${t("Strongest opponents")}</option></select>
+      <select id="sort" aria-label="${t("Sort by")}"><option value="t">${t("Newest first")}</option><option value="acc">${t("Best accuracy")}</option><option value="accAsc">${t("Worst accuracy")}</option><option value="opp">${t("Strongest opponents")}</option></select>
       <button class="btn${favOnly ? " primary" : ""}" id="favOnly" aria-pressed="${favOnly}">★ ${t("Favourites")} <span class="muted" id="favN">${hist().filter((g) => isFav(g.id)).length}</span></button>
       <span style="flex:1"></span><button class="btn" id="exportBtn">${t("Export (JSON)")}</button></div><div id="gamesTable"></div></div>`;
   }
@@ -1391,7 +1391,7 @@
       <p>${t("How Rechess works, what the settings do and how moves are rated: the documentation on our website explains it.")}</p>
       <a class="btn" href="${FGRCore.SITE}documentation/" target="_blank" rel="noopener">${t("Open the documentation")}</a></div>
     <div class="card"><h2>${t("Appearance")}</h2>
-      <div class="field switch"><div><b>${t("Show Support button in the header")}</b><div class="hint">${t("The Ko-fi button at the top right of this dashboard.")}</div></div><input type="checkbox" id="showKofi" ${SET.showKofi !== false ? "checked" : ""}></div>
+      <div class="field switch"><div><b>${t("Show Support button in the header")}</b><div class="hint">${t("The Ko-fi button at the top right of this dashboard.")}</div></div><input type="checkbox" aria-label="${t("Show Support button in the header")}" id="showKofi" ${SET.showKofi !== false ? "checked" : ""}></div>
 </div>
     <div class="card"><h2>${t("Introduction")}</h2>
       <p>${t("The short tour from your first visit: where to analyse, train, customise and look up players.")}</p>
@@ -1412,7 +1412,7 @@
       <div id="extVer" class="ext-ver"><p class="muted">${t("Checking …")}</p></div>
       <div class="row-btns"><button class="btn primary" id="updCheck">${t("Check for updates")}</button><span id="updAct"></span></div>
       <div id="updProg" class="upd-prog" hidden><div class="upd-track"><i></i></div><p class="upd-msg" role="status"></p></div>
-      <div class="field switch"><div><b>${t("Show update notices")}</b><div class="hint">${t("A bar at the top of the dashboard when a new version is out. Checked at most once an hour.")}</div></div><input type="checkbox" id="updNotice" ${SET.updNotice !== false ? "checked" : ""}></div>
+      <div class="field switch"><div><b>${t("Show update notices")}</b><div class="hint">${t("A bar at the top of the dashboard when a new version is out. Checked at most once an hour.")}</div></div><input type="checkbox" aria-label="${t("Show update notices")}" id="updNotice" ${SET.updNotice !== false ? "checked" : ""}></div>
       <div class="row-btns"><a class="btn" href="https://github.com/wladermisch/rechess/releases" target="_blank" rel="noopener">${t("What's new")}</a><a class="btn" href="https://github.com/wladermisch/rechess/issues/new/choose" target="_blank" rel="noopener">${t("Report a problem")}</a></div></div>
     <div class="card"><h2>${t("Extension folder")}</h2>
       <p>${t("“Update now” writes the new version into the folder you loaded Rechess from. Chrome asks for that folder once; Rechess remembers it.")}</p>
@@ -1420,8 +1420,8 @@
       <div class="row-btns"><button class="btn" id="extForget">${t("Forget the folder")}</button><button class="btn" id="extReload">${t("Restart the extension")}</button></div>
       <div class="hint">${t("Restarting reloads Rechess from its folder, like the reload button under Extensions. Open chess.com tabs need a reload too.")}</div></div>
     <div class="card"><h2>${t("On chess.com and Lichess")}</h2>
-      <div class="field switch"><div><b>${t("Hide chess.com's own engine row")}</b><div class="hint">${t("The “Analysis” switch with the engine name above the move list. Hidden while Rechess is open, because the game is already analysed.")}</div></div><input type="checkbox" id="hideEngineRow" ${SET.hideEngineRow !== false ? "checked" : ""}></div>
-      <div class="field switch"><div><b>${t("Show Rechess on chess.com and Lichess")}</b><div class="hint">${t("The Rechess entry in chess.com's left navigation and the Rechess button at the top of Lichess. Takes effect on open tabs immediately.")}</div></div><input type="checkbox" id="showNav" ${SET.showNav !== false ? "checked" : ""}></div></div>`,
+      <div class="field switch"><div><b>${t("Hide chess.com's own engine row")}</b><div class="hint">${t("The “Analysis” switch with the engine name above the move list. Hidden while Rechess is open, because the game is already analysed.")}</div></div><input type="checkbox" aria-label="${t("Hide chess.com's own engine row")}" id="hideEngineRow" ${SET.hideEngineRow !== false ? "checked" : ""}></div>
+      <div class="field switch"><div><b>${t("Show Rechess on chess.com and Lichess")}</b><div class="hint">${t("The Rechess entry in chess.com's left navigation and the Rechess button at the top of Lichess. Takes effect on open tabs immediately.")}</div></div><input type="checkbox" aria-label="${t("Show Rechess on chess.com and Lichess")}" id="showNav" ${SET.showNav !== false ? "checked" : ""}></div></div>`,
       analysis: () => `<div class="card wide"><h2>${t("Analyse games")}</h2>
       <p>${t("Move quality and mistake statistics need analysed games. Pick how many of your games Rechess should check in the background – or all of them. You can cancel at any time; finished games are kept.")}</p>${batchPanel()}</div>
     <div class="card wide"><h2>${t("Engine")}</h2>
@@ -1430,10 +1430,10 @@
         <div class="engbox" id="engBox"></div>
         <div class="hint">${t("Lite is small, starts instantly and is very strong on browser hardware. Full is a bigger network: slightly more accurate, but about twice as slow and it uses more memory (at most 3 engines run at once). It is downloaded once and stays in your browser.")}</div></div>
       ${`<div class="field"><label class="t">Maia 3 · ${t("human-like moves")}</label><div class="engbox" id="maiaBox"></div>
-        <div class="field switch" style="margin-top:8px"><div><b>${t("Enable Maia move estimation")}</b><div class="hint">${t("Calculates which moves players of the mover's rating would most likely have played, and shows them in the review. Off: nothing is calculated and nothing is shown. The download stays.")}</div></div><input type="checkbox" id="maiaOn" ${SET.maia !== false ? "checked" : ""}></div>
+        <div class="field switch" style="margin-top:8px"><div><b>${t("Enable Maia move estimation")}</b><div class="hint">${t("Calculates which moves players of the mover's rating would most likely have played, and shows them in the review. Off: nothing is calculated and nothing is shown. The download stays.")}</div></div><input type="checkbox" aria-label="${t("Enable Maia move estimation")}" id="maiaOn" ${SET.maia !== false ? "checked" : ""}></div>
         <div class="hint">${t("Maia predicts which move players of your rating would choose. In the review it shows next to each move how likely a human would have played it. Optional download, runs fully in your browser.")}</div></div>`}
       <div class="field"><label class="t">${t("Analysis depth")}</label>
-        <div class="range-row"><input type="range" id="depth" min="8" max="24" step="1" value="${SET.depth}"><div class="range-val" id="depthVal">${SET.depth}</div></div>
+        <div class="range-row"><input type="range" id="depth" aria-label="${t("Depth")}" min="8" max="24" step="1" value="${SET.depth}"><div class="range-val" id="depthVal">${SET.depth}</div></div>
         <div class="hint" id="depthInfo">${depthInfo(SET.depth)}</div></div>
     </div>
     <div class="card wide"><h2>${t("Performance")}</h2>
@@ -1442,9 +1442,9 @@
       <div class="hint" id="autoInfo">${t("Picks preset, analysis depth and fast first pass from your processor cores and memory, for a good balance of speed and load. Your engine model is kept unless it is too heavy for this computer.")}</div>
       <div class="hint">${t("Your computer reports {n} logical cores. “×” is the number of parallel engines, each analysing different positions.", { n: `<b>${CORES}</b>` })}</div>
       <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
-      <div class="field switch"><div><b>${t("Fast first pass")}</b><div class="hint">${t("Every position is checked shallowly first. If it is already clearly decided, it is not analysed deeper – saves a lot of time.")}</div></div><input type="checkbox" id="quick" ${SET.quick ? "checked" : ""}></div>
+      <div class="field switch"><div><b>${t("Fast first pass")}</b><div class="hint">${t("Every position is checked shallowly first. If it is already clearly decided, it is not analysed deeper – saves a lot of time.")}</div></div><input type="checkbox" aria-label="${t("Fast first pass")}" id="quick" ${SET.quick ? "checked" : ""}></div>
       <div class="field" style="max-width:520px"><label class="t">${t("Counts as “decided” from")}</label>
-        <div class="range-row"><input type="range" id="decisive" min="300" max="3000" step="50" value="${SET.decisive}"><div class="range-val" id="decVal" style="font-size:16px">±${(SET.decisive / 100).toFixed(1)}</div></div>
+        <div class="range-row"><input type="range" id="decisive" aria-label='${t("Counts as “decided” from")}' min="300" max="3000" step="50" value="${SET.decisive}"><div class="range-val" id="decVal" style="font-size:16px">±${(SET.decisive / 100).toFixed(1)}</div></div>
         <div class="hint">${t("Pawn units of advantage. Lower = faster, but less accurate in narrowly winning positions.")}</div></div>
     </div>`,
       account: () => `<div class="card wide acc-card"><h2>${t("Your chess accounts")}</h2>

@@ -1433,7 +1433,7 @@
         <div class="field switch" style="margin-top:8px"><div><b>${t("Enable Maia move estimation")}</b><div class="hint">${t("Calculates which moves players of the mover's rating would most likely have played, and shows them in the review. Off: nothing is calculated and nothing is shown. The download stays.")}</div></div><input type="checkbox" aria-label="${t("Enable Maia move estimation")}" id="maiaOn" ${SET.maia !== false ? "checked" : ""}></div>
         <div class="hint">${t("Maia predicts which move players of your rating would choose. In the review it shows next to each move how likely a human would have played it. Optional download, runs fully in your browser.")}</div></div>`}
       <div class="field"><label class="t">${t("Analysis depth")}</label>
-        <div class="range-row"><input type="range" id="depth" min="8" max="24" step="1" value="${SET.depth}"><div class="range-val" id="depthVal">${SET.depth}</div></div>
+        <div class="range-row"><input type="range" id="depth" aria-label="${t("Depth")}" min="8" max="24" step="1" value="${SET.depth}"><div class="range-val" id="depthVal">${SET.depth}</div></div>
         <div class="hint" id="depthInfo">${depthInfo(SET.depth)}</div></div>
     </div>
     <div class="card wide"><h2>${t("Performance")}</h2>
@@ -1444,7 +1444,7 @@
       <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
       <div class="field switch"><div><b>${t("Fast first pass")}</b><div class="hint">${t("Every position is checked shallowly first. If it is already clearly decided, it is not analysed deeper – saves a lot of time.")}</div></div><input type="checkbox" aria-label="${t("Fast first pass")}" id="quick" ${SET.quick ? "checked" : ""}></div>
       <div class="field" style="max-width:520px"><label class="t">${t("Counts as “decided” from")}</label>
-        <div class="range-row"><input type="range" id="decisive" min="300" max="3000" step="50" value="${SET.decisive}"><div class="range-val" id="decVal" style="font-size:16px">±${(SET.decisive / 100).toFixed(1)}</div></div>
+        <div class="range-row"><input type="range" id="decisive" aria-label="${t("Fast first pass")}" min="300" max="3000" step="50" value="${SET.decisive}"><div class="range-val" id="decVal" style="font-size:16px">±${(SET.decisive / 100).toFixed(1)}</div></div>
         <div class="hint">${t("Pawn units of advantage. Lower = faster, but less accurate in narrowly winning positions.")}</div></div>
     </div>`,
       account: () => `<div class="card wide acc-card"><h2>${t("Your chess accounts")}</h2>

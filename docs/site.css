@@ -51,7 +51,7 @@ p { margin: 0 0 1em; max-width: 62ch; }
 .btn.primary { background: var(--indigo); border-color: var(--indigo); color: #0b0e24; }
 .btn.primary:hover { background: #95a0ff; border-color: #95a0ff; }
 .btn.small { padding: 8px 16px; font-size: 14px; }
-.btn.kofi { background: #ff5e5b; border-color: #ff5e5b; color: #fff; }
+.btn.kofi { background: #ff5e5b; border-color: #ff5e5b; color: #2a0b0a; }
 .btn.kofi:hover { background: #ff7a77; border-color: #ff7a77; }
 
 /* ---------- hero ---------- */

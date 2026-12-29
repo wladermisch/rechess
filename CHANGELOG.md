@@ -1,9 +1,13 @@
 ﻿# Changelog
 
-## Unreleased
+## 2.1.0
 - Web app and training: special moves are animated on the board. With a brilliant move the piece lifts off and slams down, with a shock wave and sparks; great moves light up their square, blunders shake. Off when the system asks for reduced motion.
 - Fixed: the page of another player showed no games, and its search and filters did nothing, after "Games" or the overview had been open.
+- Fixed: a game that went on after a possible draw (fifty-move rule or too little material) was shown as drawn at those positions. They are evaluated like any other now.
+- Easier to use with a screen reader or the keyboard: filters, switches and sliders have names, the player search shows where the focus is, and move labels and the Support button are easier to read.
 - Less work in the background: open dashboards no longer reload everything each time a chess.com or Lichess page is opened, the phone app no longer reads every saved analysis just to know which games have one, and stepping through your own line no longer reads and writes the position cache on every move.
+- Web app: the user counter keeps a single number. No names, hashes or other identifiers are sent or stored any more.
+- Sync server: when two devices upload at the same moment, neither change is lost.
 - Code tidied: shared helpers instead of copies, unused parts removed; the web page's script list is made from the extension's (scripts/sync-app.mjs).
 
 ## 2.0.3

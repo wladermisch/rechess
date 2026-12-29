@@ -113,7 +113,7 @@ input[type=range] { width: 100%; accent-color: var(--indigo); margin: 4px 0 12px
 .bubble .sub { color: var(--mute); font-size: 14px; margin-top: 2px; }
 .bubble .res { float: right; color: var(--mute); font-size: 14px; font-weight: 700; line-height: 26px; }
 .bubble .sub b { font-size: 14px; color: var(--good); font-family: var(--body); }
-.tag { display: inline-block; font-size: 12px; font-weight: 700; color: #fff; padding: 1px 8px; border-radius: 99px; vertical-align: 2px; }
+.tag { display: inline-block; font-size: 12px; font-weight: 700; color: #10132a; padding: 1px 8px; border-radius: 99px; vertical-align: 2px; }
 .pill { display: inline-block; font-size: 12px; font-weight: 700; background: #2a2f4c; padding: 1px 8px; border-radius: 99px; vertical-align: 2px; }
 .acc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
 .acc > div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; display: grid; }

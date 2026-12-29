@@ -275,6 +275,7 @@ ul.wins .or { font-family: var(--display); font-size: 20px; min-width: 52px; fon
 .psearch select { border-right: 1px solid var(--line); border-radius: 10px 0 0 10px; cursor: pointer; }
 .psearch input { width: 230px; border-radius: 0 10px 10px 0; }
 .psearch select:focus, .psearch input:focus { outline: none; }
+.psearch select:focus-visible, .psearch input:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
 .psearch select option { background: var(--panel2); }
 @media (max-width: 760px) { .psearch { width: 100%; } .psearch input { flex: 1; width: auto; min-width: 0; } }
 .guest-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }

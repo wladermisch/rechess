@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../worker/src/index.js";
 
 function makeEnv() {
   const sql = new DatabaseSync(":memory:");
-  sql.exec("CREATE TABLE users (h TEXT PRIMARY KEY, first_seen INTEGER, last_seen INTEGER, visits INTEGER DEFAULT 1)");
+  sql.exec(readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8"));
   const DB = {
     prepare: (q) => {
       const st = sql.prepare(q.replace(/\?(\d)/g, ":p$1"));
@@ -17,27 +18,26 @@ function makeEnv() {
   return { env: { DB }, sql };
 }
 const SITE = "https://rechess.pages.dev";
-const hello = (env, u, origin = SITE) => worker.fetch(new Request("https://w.test/hello", { method: "POST", headers: origin ? { Origin: origin } : {}, body: JSON.stringify({ u }) }), env);
+const count = (env, origin = SITE) => worker.fetch(new Request("https://w.test/count", { method: "POST", headers: origin ? { Origin: origin } : {} }), env);
+const stats = async (env) => (await worker.fetch(new Request("https://w.test/stats"), env)).json();
 
-test("a name is stored only as a hash and counted once", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => new Response("{}"));
+test("the counter is one number and holds nothing about visitors", async (t) => {
+  const asked = t.mock.method(globalThis, "fetch", async () => new Response(""));
   const { env, sql } = makeEnv();
-  assert.deepEqual(await (await hello(env, "Some_Name")).json(), { ok: true, new: true });
-  assert.deepEqual(await (await hello(env, "some_name")).json(), { ok: true, new: false });
-  const rows = sql.prepare("SELECT * FROM users").all();
-  assert.equal(rows.length, 1);
-  assert.ok(!JSON.stringify(rows).toLowerCase().includes("some_name"));
-  const stats = await (await worker.fetch(new Request("https://w.test/stats"), env)).json();
-  assert.deepEqual(stats, { users: 1, active7d: 1, active30d: 1 });
+  await count(env);
+  await count(env);
+  assert.deepEqual(await stats(env), { users: 2 });
+  assert.deepEqual(sql.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name), ["counter"]);
+  assert.equal(asked.mock.callCount(), 0);
 });
 
-test("other origins, odd names and unknown players are not counted", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => new Response("", { status: 404 }));
-  const { env, sql } = makeEnv();
-  assert.equal((await hello(env, "somebody", "https://example.org")).status, 403);
-  assert.equal((await hello(env, "a b")).status, 400);
-  assert.equal((await hello(env, "nobody_here")).status, 404);
-  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM users").get().n, 0);
+test("other origins and the old name request do not count", async () => {
+  const { env } = makeEnv();
+  assert.equal((await count(env, "https://example.org")).status, 403);
+  assert.equal((await count(env, "")).status, 403);
+  const old = await worker.fetch(new Request("https://w.test/hello", { method: "POST", headers: { Origin: SITE }, body: '{"u":"someone"}' }), env);
+  assert.equal(old.status, 200);
+  assert.deepEqual(await stats(env), { users: 0 });
 });
 
 test("the Take Take Take relay only passes on game and profile pages, only for Rechess", async (t) => {

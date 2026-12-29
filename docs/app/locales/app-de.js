@@ -21,7 +21,7 @@ Object.assign((window.KB_LOCALES = window.KB_LOCALES || {
   "Your statistics": "Deine Statistiken",
   "Review your games, privately.": "Analysiere deine Partien – privat.",
   "e.g. hikaru": "z. B. hikaru",
-  "Only public data is loaded. No password needed. Rechess counts users anonymously (hashed name).": "Es werden nur öffentliche Daten geladen. Kein Passwort nötig. Rechess zählt Nutzer anonym (Hash des Namens).",
+  "Only public data is loaded. No password needed. Rechess counts anonymously how many browsers use it.": "Es werden nur öffentliche Daten geladen. Kein Passwort nötig. Rechess zählt anonym, wie viele Browser es nutzen.",
   "Install Rechess": "Rechess installieren",
   "Install": "Installieren",
   "Add it to your home screen to open it like an app, also offline.": "Füge es zum Startbildschirm hinzu, um es wie eine App zu öffnen – auch offline.",

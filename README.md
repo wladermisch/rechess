@@ -5,9 +5,11 @@
 <p align="center">
 Post-game analysis for chess.com that runs on your own machine, plus a dashboard for your account.<br>
 <br>
-<img alt="Web app users" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fkibitz-users.ermisch-wlad.workers.dev%2Fstats&query=%24.users&label=web%20app%20users&color=7a88ff"><br>
+<img alt="Browsers using the web app" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fkibitz-users.ermisch-wlad.workers.dev%2Fstats&query=%24.users&label=web%20app%20browsers&color=7a88ff"><br>
 <a href="https://rechess.pages.dev/">Website</a> · <a href="https://rechess.pages.dev/app/">Web app</a> · <a href="README.de.md">Deutsche Version</a>
 </p>
+
+<p align="center"><a href="https://ko-fi.com/wladermisch"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi"></a></p>
 
 <p align="center"><img src="docs/readme-review.webp" width="900" alt="Review of Morphy's Opera Game in the web app: board with best-move marker, accuracy of both players, evaluation graph and move list"></p>
 
@@ -87,7 +89,7 @@ There is no store listing yet, so you load it as an unpacked extension.
 - The extension requests data from `chess.com` and `api.chess.com`; from `lichess.org` and `taketaketake.com` when you use them; and from GitHub to look for a new version (at most once an hour while the dashboard is in use) and to download it.
 - Only if you choose to: the larger engines are downloaded from `unpkg.com`, `cdn.jsdelivr.net` and `huggingface.co`.
 - Sync is off until you set it up. The server list comes from `rechess.pages.dev`; your settings go to the server you pick, encrypted on your device. The server stores them under a token and cannot read them.
-- The web app counts users: once a day it sends a SHA-256 hash of your chess.com name with a timestamp to a small Cloudflare Worker (source in `worker/`), which stores no clear-text names, IP addresses or games. Since chess.com names are public, such a hash can be matched against a known name.
+- The web app counts itself anonymously: a browser reports once that it uses it, in a request without any data. A small Cloudflare Worker (source in `worker/`) keeps one number: no names, no IDs, no IP addresses. The number counts browsers, not people, and is approximate.
 - For Take Take Take links the web app asks the same worker to fetch the public game or profile page (cached for 5 minutes).
 - Your username is read from the chess.com page you are signed in to. You can also enter it by hand.
 

@@ -371,13 +371,12 @@
     await started; // analyses from the dashboard or the extension count as done
     if (SET.auto && !refreshErr && LIST[0] && !run && current !== "view" && !(await savedIds()).has(LIST[0].id)) startGame(LIST[0]);
   }
-  // Anonymous user counter: once a day, a one-way hash of the name is stored (see Privacy in the docs)
+  // Anonymous user counter: each browser is counted once, by a request that carries no data (see Privacy in the docs)
   function countMe() {
-    const day = new Date().toISOString().slice(0, 10), key = "kb-count";
-    const who = ME().toLowerCase();
-    if (LS.get(key, "") === who + "|" + day || !["wladermisch.github.io", "outpostchess.pages.dev", "rechess.pages.dev"].includes(location.hostname)) return;
-    fetch("https://kibitz-users.ermisch-wlad.workers.dev/hello", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ u: who }) })
-      .then((r) => r.ok && LS.set(key, who + "|" + day)).catch(() => {});
+    if (LS.get("kb-counted", false) || !["wladermisch.github.io", "outpostchess.pages.dev", "rechess.pages.dev"].includes(location.hostname)) return;
+    if (LS.get("kb-count", "")) return void LS.set("kb-counted", true); // counted by the earlier counter
+    fetch("https://kibitz-users.ermisch-wlad.workers.dev/count", { method: "POST" })
+      .then((r) => r.ok && LS.set("kb-counted", true)).catch(() => {});
   }
   function renderChip() {
     const c = $("#chip"), name = ME(); c.hidden = !name;

@@ -4,9 +4,11 @@
 
 <p align="center">
 Partieanalyse für chess.com, die auf deinem eigenen Rechner läuft, plus Dashboard für dein Konto.<br>
-<img alt="Web-App-Nutzer" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fkibitz-users.ermisch-wlad.workers.dev%2Fstats&query=%24.users&label=Web-App-Nutzer&color=7a88ff"><br>
+<img alt="Browser mit der Web-App" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fkibitz-users.ermisch-wlad.workers.dev%2Fstats&query=%24.users&label=Web-App-Browser&color=7a88ff"><br>
 <a href="https://rechess.pages.dev/">Webseite</a> · <a href="https://rechess.pages.dev/app/">Web-App</a> · <a href="README.md">English version</a>
 </p>
+
+<p align="center"><a href="https://ko-fi.com/wladermisch"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Unterstütze mich auf Ko-fi"></a></p>
 
 <p align="center"><img src="docs/readme-review.webp" width="900" alt="Analyse von Morphys Opernpartie in der Web-App: Brett mit Markierung des besten Zugs, Genauigkeit beider Spieler, Bewertungsverlauf und Zugliste"></p>
 
@@ -86,7 +88,7 @@ Es gibt noch keinen Store-Eintrag, die Erweiterung wird entpackt geladen.
 - Die Erweiterung fragt Daten bei `chess.com` und `api.chess.com` ab; bei `lichess.org` und `taketaketake.com`, wenn du sie nutzt; und bei GitHub, um nach einer neuen Version zu sehen (höchstens einmal pro Stunde, während das Dashboard genutzt wird) und sie zu laden.
 - Nur auf deinen Wunsch: Die größeren Engines werden von `unpkg.com`, `cdn.jsdelivr.net` und `huggingface.co` geladen.
 - Sync ist aus, bis du ihn einrichtest. Die Serverliste kommt von `rechess.pages.dev`; deine Einstellungen gehen auf deinem Gerät verschlüsselt an den Server, den du wählst. Er speichert sie unter einem Token und kann sie nicht lesen.
-- Die Web-App zählt Nutzer: Einmal am Tag sendet sie einen SHA-256-Hash deines chess.com-Namens mit Zeitstempel an einen kleinen Cloudflare-Worker (Quelltext in `worker/`), der keine Klartext-Namen, IP-Adressen oder Partien speichert. Da chess.com-Namen öffentlich sind, lässt sich ein solcher Hash einem bekannten Namen zuordnen.
+- Die Web-App wird anonym gezählt: Ein Browser meldet einmal, dass er sie nutzt, mit einer Anfrage ohne Inhalt. Ein kleiner Cloudflare-Worker (Quelltext in `worker/`) speichert nur eine Zahl: keine Namen, keine Kennungen, keine IP-Adressen. Die Zahl zählt Browser, nicht Personen, und ist ungefähr.
 - Für Take-Take-Take-Links holt derselbe Worker die öffentliche Partie- oder Profilseite für die Web-App (5 Minuten zwischengespeichert).
 - Dein Benutzername wird von der chess.com-Seite gelesen, auf der du angemeldet bist. Du kannst ihn auch selbst eintragen.
 

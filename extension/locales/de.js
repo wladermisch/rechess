@@ -776,7 +776,7 @@
   "Main navigation": "Hauptnavigation",
   "Support": "Unterstützen",
   "Refresh": "Aktualisieren",
-  "Rechess analyses locally with Stockfish 19 Lite in your browser. Nothing leaves your computer except requests to chess.com.": "Rechess rechnet lokal mit Stockfish 19 Lite in deinem Browser. Nichts verlässt deinen Rechner außer Abfragen an chess.com.",
+  "Rechess analyses locally with Stockfish 19 Lite in your browser. Your games are not uploaded to a server.": "Rechess rechnet lokal mit Stockfish 19 Lite in deinem Browser. Deine Partien werden auf keinen Server hochgeladen.",
   "Report an issue": "Problem melden",
   "Language": "Sprache",
   "Interface language": "Sprache der Oberfläche",

@@ -8,31 +8,28 @@ Partieanalyse für chess.com, die auf deinem eigenen Rechner läuft, plus Dashbo
 <a href="https://rechess.pages.dev/">Webseite</a> · <a href="https://rechess.pages.dev/app/">Web-App</a> · <a href="README.md">English version</a>
 </p>
 
-<p align="center"><a href="https://github.com/wladermisch/rechess/releases/tag/v2.0.0"><img src="docs/banner-2.0-de.svg" width="900" alt="Rechess 2.0: überall gleich. Sync zwischen Geräten, eigene Widgets, Handy-Übersicht, Lieblingspartien"></a></p>
+<p align="center"><img src="docs/readme-review.webp" width="900" alt="Analyse von Morphys Opernpartie in der Web-App: Brett mit Markierung des besten Zugs, Genauigkeit beider Spieler, Bewertungsverlauf und Zugliste"></p>
 
-<p align="center"><a href="https://ko-fi.com/wladermisch"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Unterstütze mich auf Ko-fi"></a></p>
+<p align="center"><sub>Morphys „Opernpartie“ (1858), analysiert vom eingebauten Stockfish und in der Web-App geöffnet.</sub></p>
 
 Rechess ist eine Chrome-/Edge-Erweiterung (Manifest V3). Nach einer Partie ersetzt sie den Button *Partieanalyse* auf chess.com durch einen eigenen, analysiert die Partie lokal mit Stockfish und zeigt das Ergebnis direkt auf der normalen chess.com-Seite: Bewertungssymbole auf dem Brett, Pfeil für den besten Zug, Verlauf, Genauigkeit und Zugkategorien. Ein eigenes Dashboard zeigt Statistiken zu deinem Konto.
 
 > **Nicht mit chess.com verbunden.** Rechess ist ein unabhängiges Hobbyprojekt. „Chess.com“ ist eine Marke des jeweiligen Inhabers. Die Erweiterung nutzt nur die öffentliche chess.com-API und die Seiten, die du ohnehin geöffnet hast.
 
-## Warum Rechess
+## Schnellstart
 
-- **Kostenlos, ohne Abo.** Unbegrenzt viele Partieanalysen, kein Tageslimit, keine Bezahlstufe, hinter der die guten Funktionen stecken.
-- **Keine Werbung, kein Upselling.** Nichts unterbricht deine Analyse. Der einzige Unterstützen-Link ist ein freiwilliger Ko-fi-Button, den du ausblenden kannst.
-- **Kein Konto, keine Anmeldung.** Rechess braucht nur deinen öffentlichen chess.com-Namen.
-- **Privat von Grund auf.** Die Engine läuft auf deinem eigenen Gerät. Deine Partien und Analysen werden nicht hochgeladen und bleiben im Browser.
-- **Offener Quellcode.** Der gesamte Code liegt in diesem Repository: Jeder kann ihn lesen, prüfen, dass nichts hochgeladen wird, und ihn per Pull Request verbessern. Kopieren, umbenennen oder verkaufen ist nicht erlaubt (siehe [Lizenz](#lizenz-und-danksagung)).
-- **Direkt auf der echten Partieseite.** Keine zweite Seite, in die du Partien kopieren musst: Die Analyse erscheint mitten in chess.com, und die Web-App deckt Handy und Tablet ab.
-- **Engine nach Wahl.** Stockfish 19 Lite ist eingebaut. Stockfish 19 Full und das menschenähnliche Maia 3 sind optionale Downloads.
-- **Fair Play.** Es werden nur beendete Partien analysiert, nie eine laufende.
+- **Ohne Installation:** die [Web-App](https://rechess.pages.dev/app/) öffnen, chess.com- oder Lichess-Namen eingeben, Partie wählen.
+- **Als Erweiterung:** siehe [Installation](#installation).
+- **Aus dem Quellcode:** Repository klonen, `chrome://extensions` öffnen, Entwicklermodus einschalten, **Entpackte Erweiterung laden**, `extension/` wählen. Es gibt keinen Build-Schritt.
+
+Rechess ist kostenlos, braucht kein Konto, zeigt keine Werbung und analysiert nur beendete Partien.
 
 ## Funktionen
 
 - **Analyse auf der echten Partieseite.** Brett, Sounds und Animationen bleiben original. Rechess ergänzt eine Karte in der Seitenleiste und ein kleines Overlay auf dem Brett.
 - **Lokale Engine.** Stockfish 19 Lite (WebAssembly) läuft in deinem Browser. Es wird nichts hochgeladen.
 - **Zugkategorien** nach dem Vorbild von chess.com: Brillant, Großartig, Theorie, Am besten, Exzellent, Gut, Ungenau, Fehler, Verpasst, Patzer, dazu die Genauigkeit je Spieler.
-- **Schnell auf Laptops.** Mehrere Single-Thread-Engines rechnen verschiedene Stellungen parallel. Drei Stufen (Sparsam, Ausgewogen, Maximal), ein flacher Vorab-Durchgang und ein Stellungs-Cache halten es zügig.
+- **Parallele Analyse.** Mehrere Single-Thread-Engines rechnen verschiedene Stellungen. Drei Stufen (Sparsam, Ausgewogen, Maximal), ein flacher Vorab-Durchgang und ein Stellungs-Cache sparen Zeit.
 - **Dashboard** (Klick auf das Symbol in der Leiste oder auf den Eintrag *Rechess* in der chess.com-Seitenleiste):
   - Übersicht deines Kontos: Wertungen, Ergebnisse, Aktivität, Eröffnungen, Wochentage, Spielende, Wertungsziel, aktuelle Form und mehr. Jedes Widget lässt sich ein- und ausschalten, verschieben und breit oder schmal stellen.
   - Tab **Leistung**: deine Patzer, Fehler, verpassten und brillanten Züge als Brettbilder, Genauigkeit je Spielphase, Sprung direkt zum Zug in der Partie.
@@ -71,24 +68,27 @@ Es gibt noch keinen Store-Eintrag, die Erweiterung wird entpackt geladen.
 
 1. Bei einer beendeten Partie holt Rechess das PGN aus dem öffentlichen chess.com-Archiv.
 2. Ein Hintergrunddokument (Offscreen) betreibt mehrere Stockfish-Worker und bewertet jede Stellung mit zwei Varianten.
-3. Züge werden anhand der Änderung der Gewinnwahrscheinlichkeit eingeordnet. Die Genauigkeit nutzt eine an echten chess.com-Werten angepasste Formel.
+3. Züge werden anhand der Änderung der Gewinnwahrscheinlichkeit eingeordnet. Die Genauigkeit nutzt eine an chess.com-Werte angepasste Formel.
 4. Das Ergebnis wird in die Seite gezeichnet und lokal für das Dashboard gespeichert.
 
-Grenzen:
+## Grenzen
 
-- Kategorien und Genauigkeit sind **Näherungen**. Im Vergleich mit echten chess.com-Analysen lag die mittlere Abweichung der Genauigkeit bei etwa 5 Punkten. Brillant und Großartig sind am unsichersten.
+- Kategorien und Genauigkeit sind **Näherungen**. Die Formel wurde an 29 chess.com-Analysen angepasst und weicht von diesen im Mittel um etwa 5 Punkte ab; das ist kein unabhängiger Test. Brillant und Großartig sind am unsichersten.
 - Nur beendete Partien lassen sich analysieren.
+- Die Erweiterung läuft in Chrome und Edge und wird entpackt geladen; einen Store-Eintrag gibt es noch nicht.
+- Änderungen an den Seiten von chess.com können die Analyse auf der Seite bis zu einem Update stören.
 - Die Oberfläche gibt es auf Englisch und Deutsch.
 
 ## Datenschutz
 
-- Einstellungen, Partiestatistiken, Analysen und ein Engine-Cache liegen in `chrome.storage.local` auf deinem Rechner.
-- Die Erweiterung spricht nur mit `chess.com` und `api.chess.com`.
-- Die Erweiterung: keine Analytik, keine Konten, kein eigener Server.
-- Sync (freiwillig, aus, bis du ihn einrichtest): Deine Einstellungen gehen an den Sync-Server, den du wählst, auf deinem Gerät verschlüsselt. Der Server speichert sie unter einem anonymen Token und kann sie nicht lesen.
-- Die Web-App zählt Nutzer anonym: Einmal am Tag wird ein SHA-256-Hash deines chess.com-Namens mit Zeitstempel an einen kleinen Cloudflare-Worker gesendet (Quelltext in `worker/`). Keine Klartext-Namen, IP-Adressen oder Partien werden gespeichert.
-- Take-Take-Take-Links: Die Web-App kann Seiten von Take Take Take nicht selbst lesen, deshalb holt derselbe Worker die öffentliche Partie- oder Profilseite für sie (5 Minuten zwischengespeichert, nichts darüber, wer gefragt hat). Die Erweiterung liest sie direkt.
-- Dein Benutzername wird von der chess.com-Seite gelesen, auf der du angemeldet bist. Du kannst ihn auch in den Einstellungen eintragen.
+- Einstellungen, Partiestatistiken, Analysen und ein Engine-Cache bleiben im Speicher deines Browsers.
+- Keine Analytik, kein Konto. Die Analyse selbst läuft auf deinem Gerät.
+- Die Erweiterung fragt Daten bei `chess.com` und `api.chess.com` ab; bei `lichess.org` und `taketaketake.com`, wenn du sie nutzt; und bei GitHub, um nach einer neuen Version zu sehen (höchstens einmal pro Stunde, während das Dashboard genutzt wird) und sie zu laden.
+- Nur auf deinen Wunsch: Die größeren Engines werden von `unpkg.com`, `cdn.jsdelivr.net` und `huggingface.co` geladen.
+- Sync ist aus, bis du ihn einrichtest. Die Serverliste kommt von `rechess.pages.dev`; deine Einstellungen gehen auf deinem Gerät verschlüsselt an den Server, den du wählst. Er speichert sie unter einem Token und kann sie nicht lesen.
+- Die Web-App zählt Nutzer: Einmal am Tag sendet sie einen SHA-256-Hash deines chess.com-Namens mit Zeitstempel an einen kleinen Cloudflare-Worker (Quelltext in `worker/`), der keine Klartext-Namen, IP-Adressen oder Partien speichert. Da chess.com-Namen öffentlich sind, lässt sich ein solcher Hash einem bekannten Namen zuordnen.
+- Für Take-Take-Take-Links holt derselbe Worker die öffentliche Partie- oder Profilseite für die Web-App (5 Minuten zwischengespeichert).
+- Dein Benutzername wird von der chess.com-Seite gelesen, auf der du angemeldet bist. Du kannst ihn auch selbst eintragen.
 
 ## Das Projekt unterstützen
 
@@ -100,7 +100,11 @@ Rechess ist kostenlos, sein Quellcode ist offen, und ich baue es in meiner Freiz
 
 ## Entwicklung
 
-Es gibt keinen Build-Schritt, der Code ist reines JavaScript. Die Ordnerstruktur steht in der [englischen README](README.md#development). Syntaxprüfung: `node --check extension/inpage.js` (für die anderen Dateien wiederholen). Zum Testen den Ordner entpackt laden und eine beendete Partie öffnen.
+Es gibt keinen Build-Schritt, der Code ist reines JavaScript. Den Aufbau zeigt die [englische README](README.md#development). Tests (Node.js 22.13 oder neuer, ohne Installation):
+
+```sh
+node --test 'tests/*.test.mjs'
+```
 
 Mithelfen: siehe [CONTRIBUTING.md](CONTRIBUTING.md).
 

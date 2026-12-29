@@ -8,7 +8,7 @@ Rechess's source code is public but not open source (see [LICENSE](LICENSE)): yo
 
 - Open an issue for larger changes so we can agree on the approach.
 - Rechess must stay **post-game only**. Changes that show evaluations or suggestions during a live game will not be accepted.
-- Everything runs locally. Please do not add network calls other than `chess.com` and `api.chess.com`, and no analytics.
+- Everything runs locally. Please do not add network calls beyond those listed under [Privacy](README.md#privacy) without discussing it first, and no analytics.
 
 ## Setup
 
@@ -20,9 +20,10 @@ No build step is needed.
 
 ## Checks
 
-Run a syntax check on the files you changed:
+Run the tests and a syntax check on the files you changed:
 
 ```
+node --test 'tests/*.test.mjs'
 node --check extension/inpage.js
 ```
 

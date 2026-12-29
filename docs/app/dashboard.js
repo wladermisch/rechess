@@ -1444,7 +1444,7 @@
       <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
       <div class="field switch"><div><b>${t("Fast first pass")}</b><div class="hint">${t("Every position is checked shallowly first. If it is already clearly decided, it is not analysed deeper – saves a lot of time.")}</div></div><input type="checkbox" aria-label="${t("Fast first pass")}" id="quick" ${SET.quick ? "checked" : ""}></div>
       <div class="field" style="max-width:520px"><label class="t">${t("Counts as “decided” from")}</label>
-        <div class="range-row"><input type="range" id="decisive" aria-label="${t("Fast first pass")}" min="300" max="3000" step="50" value="${SET.decisive}"><div class="range-val" id="decVal" style="font-size:16px">±${(SET.decisive / 100).toFixed(1)}</div></div>
+        <div class="range-row"><input type="range" id="decisive" aria-label='${t("Counts as “decided” from")}' min="300" max="3000" step="50" value="${SET.decisive}"><div class="range-val" id="decVal" style="font-size:16px">±${(SET.decisive / 100).toFixed(1)}</div></div>
         <div class="hint">${t("Pawn units of advantage. Lower = faster, but less accurate in narrowly winning positions.")}</div></div>
     </div>`,
       account: () => `<div class="card wide acc-card"><h2>${t("Your chess accounts")}</h2>

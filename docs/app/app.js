@@ -1155,15 +1155,11 @@
     } catch { if (V && V.vr === vr) toast(t("The analysis failed.")); }
     finally { vr.busy = false; }
   }
-  // Same labels as the review; "Book" only where the position is in the opening list
+  // Same labels as the review
   function classifyVar(vr) {
     vr.moves.forEach((m, j) => {
       if (vr.cls[j] || !vr.pos[j] || !vr.pos[j + 1] || !(vr.pos[j].lines || []).length) return;
-      let c = FGRCore.classify([m], [vr.pos[j], vr.pos[j + 1]]).cls[0];
-      const known = window.KBOpenings && KBOpenings.at(vr.fens[j + 1]);
-      if (c === "book" && !known) c = uciOf(m) === vr.pos[j].lines[0].uci ? "best" : "excellent";
-      else if (known && ["best", "excellent"].includes(c)) c = "book";
-      vr.cls[j] = c;
+      vr.cls[j] = FGRCore.classifyMove(m, vr.pos[j], vr.pos[j + 1]);
     });
   }
   function wOf(fen, p) { // white's winning chance 0..1, null while unknown

@@ -36,7 +36,7 @@ Rechess is free, needs no account, shows no ads and only analyses finished games
 - **Dashboard** (click the toolbar icon or the *Rechess* entry in the chess.com sidebar):
   - Overview of your account: ratings, results, activity, openings, weekdays, how games end, a rating goal, your form and more. Each widget can be turned on or off, dragged into place and made wide or narrow.
   - **Performance** tab: your blunders, mistakes, misses and brilliant moves as board diagrams, accuracy per game phase, jump straight to the move in the game.
-  - **Training** tab: a daily puzzle, puzzles from your own mistakes, openings and endgames, with a daily streak.
+  - **Training** tab: a daily puzzle, an analysis board for both sides, puzzles from your own mistakes, openings and endgames, with a daily streak.
   - Games table, batch analysis of your latest games, settings (engine, depth, presets), explanations.
   - Quick switch between several chess.com accounts, and a Lichess account alone or next to chess.com.
   - **Take Take Take** works too: games there are played on Lichess. Enter your Lichess name or paste your Take Take Take profile link; Take Take Take game links can be analysed directly.

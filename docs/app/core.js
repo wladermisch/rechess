@@ -100,6 +100,15 @@
     return { cls: out, acc };
   }
 
+  // One move of a line that is still being played; "book" only where the position is in the opening list
+  function classifyMove(m, before, after) {
+    let c = classify([m], [before, after]).cls[0];
+    const known = window.KBOpenings && KBOpenings.at(m.after);
+    if (c === "book" && !known) c = m.from + m.to + (m.promotion || "") === before.lines[0].uci ? "best" : "excellent";
+    else if (known && ["best", "excellent"].includes(c)) c = "book";
+    return c;
+  }
+
   // Schlüsselmomente (Patzer, Brillante …) mit Stellung vor dem Zug – fürs Dashboard
   const MOMENT_CLS = ["brilliant", "great", "tricky", "blunder", "mistake", "miss"]; // the first three are the good ones
   function sanOfUci(fen, uci) {
@@ -359,5 +368,5 @@
     book: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M2.800 5.200C6 4 9.300 4.400 12 6.400c2.700-2 6-2.400 9.200-1.200V19c-3.200-1.200-6.500-.8-9.200 1.200C9.300 18.200 6 17.800 2.800 19z"/><path stroke="#a88865" stroke-width="1.600" d="M12 7v12.500"/></svg>`,
     miss: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="3.400" stroke-linecap="round" d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg>`,
   };
-  window.FGRCore = { ICON, SITE, ideas, classify, moveAcc, meanAcc, sanOfUci, packReview, packShare, unpackShare, toPgn, counts, moments, phases, wp, effCp, wpStm, openEngine, analyseGame, fenKey, needDepth, cacheGet, cachePut, cacheTrim };
+  window.FGRCore = { ICON, SITE, ideas, classify, classifyMove, moveAcc, meanAcc, sanOfUci, packReview, packShare, unpackShare, toPgn, counts, moments, phases, wp, effCp, wpStm, openEngine, analyseGame, fenKey, needDepth, cacheGet, cachePut, cacheTrim };
 })();

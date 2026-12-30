@@ -1,5 +1,9 @@
 ﻿# Changelog
 
+## Unreleased
+- Training: an analysis board. Play the moves of both sides yourself; every position is evaluated while you play, each move gets its symbol and an arrow shows the best move. A PGN, moves or a FEN can be pasted to replay a game, and trying another move keeps the game to go back to.
+- Web app: the "Account & data" tab in the settings of the phone layout is translated again.
+
 ## 2.1.0
 - Web app and training: special moves are animated on the board. With a brilliant move the piece lifts off and slams down, with a shock wave and sparks; great moves light up their square, blunders shake. Off when the system asks for reduced motion.
 - Fixed: the page of another player showed no games, and its search and filters did nothing, after "Games" or the overview had been open.

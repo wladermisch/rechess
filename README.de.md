@@ -35,7 +35,7 @@ Rechess ist kostenlos, braucht kein Konto, zeigt keine Werbung und analysiert nu
 - **Dashboard** (Klick auf das Symbol in der Leiste oder auf den Eintrag *Rechess* in der chess.com-Seitenleiste):
   - Übersicht deines Kontos: Wertungen, Ergebnisse, Aktivität, Eröffnungen, Wochentage, Spielende, Wertungsziel, aktuelle Form und mehr. Jedes Widget lässt sich ein- und ausschalten, verschieben und breit oder schmal stellen.
   - Tab **Leistung**: deine Patzer, Fehler, verpassten und brillanten Züge als Brettbilder, Genauigkeit je Spielphase, Sprung direkt zum Zug in der Partie.
-  - Tab **Training**: Tagesaufgabe, Aufgaben aus deinen eigenen Fehlern, Eröffnungen und Endspiele, mit täglicher Serie.
+  - Tab **Training**: Tagesaufgabe, ein Analysebrett für beide Seiten, Aufgaben aus deinen eigenen Fehlern, Eröffnungen und Endspiele, mit täglicher Serie.
   - Partientabelle, automatische Analyse der letzten Partien, Einstellungen (Engine, Tiefe, Stufen), Erklärungen.
   - Schneller Wechsel zwischen mehreren chess.com-Konten, dazu ein Lichess-Konto allein oder neben chess.com.
   - **Take Take Take** geht auch: Partien dort laufen über Lichess. Lichess-Namen eingeben oder den Link zum Take-Take-Take-Profil einfügen; Partielinks von Take Take Take lassen sich direkt analysieren.

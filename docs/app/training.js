@@ -1,4 +1,4 @@
-// Training: daily puzzle, weaknesses (own mistakes), openings and endgames, plus the full-screen trainer.
+// Training: daily puzzle, coach, analysis board, weaknesses (own mistakes), openings and endgames, plus the full-screen trainer.
 // Shared by the dashboard (extension and web) and the phone layout of the web app. The page passes what differs:
 //   cls       move classes { name, sym, col }
 //   user()    chess.com name            moments()  own key moments [{ p, cls, san, fen, uci, best, loss, color, opp, ts, id }]
@@ -8,7 +8,7 @@
 //   background  analyses more of the user's games while they train:
 //               { pending() -> number, next(onProgress(p, label), isCancelled) -> Promise<{ label } | null>, stop() }
 window.KBTraining = (() => {
-  const Chess = window.__Chess, BAD = ["blunder", "mistake", "miss"], SUBS = ["daily", "coach", "weaknesses", "openings", "endgames"];
+  const Chess = window.__Chess, BAD = ["blunder", "mistake", "miss"], SUBS = ["daily", "coach", "board", "weaknesses", "openings", "endgames"];
   const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const $ = (s, r = document) => r.querySelector(s);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -25,7 +25,7 @@ window.KBTraining = (() => {
     if (mv.flags.includes("k")) return t("Castle kingside");
     if (mv.flags.includes("q")) return t("Castle queenside");
     const s = t(mv.captured ? "{p} takes on {sq}" : "{p} to {sq}", { p: t(NAME[mv.piece]), sq: mv.to });
-    return mv.promotion ? s + ", " + t("becomes a queen") : s;
+    return !mv.promotion ? s : s + (mv.promotion === "q" ? ", " + t("becomes a queen") : " = " + t(NAME[mv.promotion]));
   }
   const sayFull = (mv) => (mv.san === mv.to ? say(mv) : `${say(mv)} (${mv.san})`);
   function tryMove(fen, uci) { try { const g = new Chess(fen); return { mv: g.move(asMove(uci)), g }; } catch { return null; } }
@@ -112,7 +112,7 @@ window.KBTraining = (() => {
 
     // ---------- Pages ----------
     let sub = "daily", sort = "loss", shown = 24;
-    const SUB = { daily: "Daily puzzle", coach: "Coach", weaknesses: "Weaknesses", openings: "Openings", endgames: "Endgames" };
+    const SUB = { daily: "Daily puzzle", coach: "Coach", board: "Analysis board", weaknesses: "Weaknesses", openings: "Openings", endgames: "Endgames" };
     function view(want) {
       if (SUBS.includes(want)) sub = want;
       const s = streak();
@@ -120,7 +120,7 @@ window.KBTraining = (() => {
         <div class="trn-streak">${flame(s)}<div><b>${s.cur ? t("{n} in a row", { n: nDays(s.cur) }) : t("No streak yet")}</b>
           <span>${s.today ? t("Trained today.") : s.cur ? t("Train today to keep your streak.") : t("Finish any exercise to start one.")} ${s.best > 1 ? t("Best: {n}", { n: nDays(s.best) }) : ""}</span></div>${dots(s)}</div>
         <div class="trn-tabs" role="tablist">${SUBS.map((k) => `<button role="tab" aria-selected="${k === sub}" class="${k === sub ? "on" : ""}" data-sub="${k}">${t(SUB[k])}</button>`).join("")}</div>
-        <div class="trn-page">${{ daily: pageDaily, coach: pageCoach, weaknesses: pageWeak, openings: pageOpenings, endgames: pageEndgames }[sub]()}</div></div>`;
+        <div class="trn-page">${{ daily: pageDaily, coach: pageCoach, board: pageBoard, weaknesses: pageWeak, openings: pageOpenings, endgames: pageEndgames }[sub]()}</div></div>`;
     }
     function pageDaily() {
       const j = dailyJob(), done = dailyDone();
@@ -231,7 +231,7 @@ window.KBTraining = (() => {
         start(open.length ? open : L, 0, t("Endgame puzzles"));
       });
       const s = root.querySelector("[data-sort]"); if (s) s.onchange = () => { sort = s.value; env.go(sub); };
-      bindCoach(root);
+      bindCoach(root); bindBoard(root);
       bgBind(root);
       bgRun(); // whoever is in Training gets more puzzles in the background
     }
@@ -293,7 +293,7 @@ window.KBTraining = (() => {
       const d = document.createElement("div");
       d.id = "trfull"; d.className = "trn trn-full"; d.hidden = true;
       d.innerHTML = `<header class="trn-bar"><button class="trn-btn" id="trBack"></button><b id="trHead"></b><span class="trn-barend"><span id="trStreak"></span><button class="trn-btn icon" id="trSnd"></button></span></header>
-        <div class="trn-stage"><div class="trn-left"><div class="trn-player" id="trTop"></div><div id="trBoard"></div><div class="trn-player" id="trBot"></div></div>
+        <div class="trn-stage"><div class="trn-left"><div class="trn-player" id="trTop"></div><div class="trn-eval" id="trEval" hidden><i></i></div><div id="trBoard"></div><div class="trn-player" id="trBot"></div></div>
         <aside class="trn-side"><div class="trn-task" id="trTask"></div><div class="trn-steps" id="trSteps"></div><div id="trRes" class="trn-res" aria-live="polite"></div>
           <div class="trn-btns" id="trBtns"></div><div class="trn-help" id="trHelp"></div></aside></div>`;
       document.body.appendChild(d);
@@ -302,7 +302,7 @@ window.KBTraining = (() => {
       document.addEventListener("keydown", (e) => {
         if (!T || e.ctrlKey || e.metaKey || e.altKey) return;
         const k = e.key.toLowerCase(), hit = (id) => { const b = $(id); if (b) { e.preventDefault(); b.click(); } };
-        if (k === "escape") close(); else if (k === "h") hit("#trHint"); else if (k === "r") { hit("#trRetry"); hit("#trLook"); } else if (k === "n") hit("#trNext"); else if (k === "arrowleft") hit("#trUndo");
+        if (k === "escape") close(); else if (k === "h") hit("#trHint"); else if (k === "r") { hit("#trRetry"); hit("#trLook"); } else if (k === "n") hit("#trNext"); else if (k === "arrowleft") hit("#trUndo"); else if (k === "arrowright") hit("#trFwd"); else if (k === "f") hit("#trFlip");
       });
     }
     const soundBtn = () => { const b = $("#trSnd"); b.textContent = KBBoard.soundOn() ? "🔊" : "🔇"; b.title = KBBoard.soundOn() ? t("Sound on") : t("Sound off"); b.setAttribute("aria-label", b.title); };
@@ -310,9 +310,10 @@ window.KBTraining = (() => {
       if (!jobs.length) return;
       dom();
       T = { jobs, i };
+      ["#trTask", "#trRes", "#trBtns"].forEach((x) => delete $(x).dataset.html);
       $("#trfull").hidden = false; document.body.classList.add("trn-open");
       $("#trBack").textContent = "← " + t("Training"); $("#trHead").textContent = head;
-      $("#trHelp").textContent = T.jobs[0].type === "coach" ? t("Right-click and drag draws arrows, right-click a square marks it. Key: H hint.") : t("Right-click and drag draws arrows, right-click a square marks it. Keys: H hint, R retry, N next, ← back.");
+      $("#trHelp").textContent = T.jobs[0].type === "board" ? t("Right-click and drag draws arrows, right-click a square marks it. Keys: ← → through the moves, F flip.") : T.jobs[0].type === "coach" ? t("Right-click and drag draws arrows, right-click a square marks it. Key: H hint.") : t("Right-click and drag draws arrows, right-click a square marks it. Keys: H hint, R retry, N next, ← back.");
       soundBtn();
       if (board) board.destroy();
       board = KBBoard.create($("#trBoard"), {
@@ -347,6 +348,8 @@ window.KBTraining = (() => {
       const who = (el, name, side) => { $(el).innerHTML = `<span class="trn-pc ${side}"></span><b>${esc(name)}</b>`; };
       who("#trTop", job.m ? job.m.opp || "?" : t("Opponent"), job.side === "w" ? "b" : "w"); who("#trBot", env.user() || t("You"), job.side);
       paintStreak();
+      $("#trfull").dataset.type = job.type; $("#trEval").hidden = job.type !== "board";
+      if (job.type === "board") return boardStart(id);
       if (job.type === "mistake") await showOwnMove(id);
       else if (job.type === "puzzle") {
         panel(); await sleep(600); if (!alive(id)) return;
@@ -384,6 +387,7 @@ window.KBTraining = (() => {
 
     // ----- your move -----
     async function userMove(from, to, dropped) {
+      if (T.job.type === "board") return boardMove(from, to, dropped);
       const { ch, job } = T, id = run, pc = ch.get(from), fen = ch.fen();
       let mv; try { mv = ch.move({ from, to, promotion: pc && pc.type === "p" && /[18]$/.test(to) ? "q" : undefined }); } catch { return; }
       const uci = uciOf(mv), e = { mv, uci, fen, title: sayFull(mv) };
@@ -768,6 +772,153 @@ window.KBTraining = (() => {
       if (T.state === "play") { T.state = "resign"; panel(); }
     }
 
+    // ----- analysis board: both sides are yours, every position is evaluated while you play -----
+    // T.a = { fens, moves, pos, cls (per move), i: shown ply, game: a pasted game, saved: that game while you are in your own line }
+    const SAVED = "kb-board"; // the last board, on this device
+    const boardJob = (x = {}) => ({ type: "board", key: "board", side: x.flip ? "b" : "w", fen: x.fen || startFen, moves: x.moves || [], i: x.i, game: !!x.game, best: x.best !== false });
+    function boardSaved() {
+      try { const x = JSON.parse(localStorage.getItem(SAVED)); if (!x || !x.moves.length && x.fen === startFen) return null; const g = new Chess(x.fen); x.moves.forEach((u) => g.move(asMove(u))); return { ...x, end: g.fen() }; } catch { return null; }
+    }
+    function boardSave() {
+      const A = T.a, S = A.saved || A; // a pasted game stays whole while you try something else
+      try { localStorage.setItem(SAVED, JSON.stringify({ fen: S.fens[0], moves: S.moves.map(uciOf), i: A.saved ? A.saved.i : A.i, game: A.game, flip: board.flipped, best: A.best })); } catch { /* storage full or blocked: not kept */ }
+    }
+    // a FEN, a PGN or just moves ("1. e4 e5"); null if it is none of them
+    function boardParse(text) {
+      const s = text.trim(); if (!s) return null;
+      try {
+        if (/^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}\s/.test(s)) return { fen: new Chess(s).fen(), moves: [] };
+        const g = new Chess(); g.loadPgn(s);
+        const L = g.history({ verbose: true });
+        return L.length ? { fen: L[0].before, moves: L.map(uciOf), i: 0, game: true } : null;
+      } catch { return null; }
+    }
+    function pageBoard() {
+      const s = boardSaved();
+      return `<div class="trn-hero trn-ab"><div class="trn-mini">${boardSvg(s ? s.end : startFen, !!(s && s.flip))}</div>
+        <div><h2>${t("Analysis board")}</h2>
+          <p>${t("Play the moves of both sides yourself. The engine evaluates every position while you play and shows the best move.")}</p>
+          <div class="trn-btns">${s ? `<button class="trn-btn primary" data-board="go">${t("Continue")}</button>` : ""}<button class="trn-btn${s ? "" : " primary"}" data-board="new">${t("New board")}</button></div>
+          <label class="trn-paste"><span>${t("Replay a game or start from a position")}</span><textarea rows="3" spellcheck="false" placeholder="${t("Paste a PGN, moves or a FEN")}"></textarea></label>
+          <button class="trn-btn" data-board="paste">${t("Open on the board")}</button></div></div>`;
+    }
+    function bindBoard(root) {
+      root.querySelectorAll("[data-board]").forEach((b) => (b.onclick = () => {
+        const k = b.dataset.board, x = k === "go" ? boardSaved() : k === "paste" ? boardParse(root.querySelector(".trn-paste textarea").value) : {};
+        if (!x) return env.toast(t("No game or position found in this text."));
+        start([boardJob(x)], 0, t("Analysis board"));
+      }));
+    }
+    const ended = (fen) => { const g = new Chess(fen); return g.moves().length ? undefined : { terminal: true, mate: g.isCheckmate(), lines: [], full: true }; };
+    function boardAdd(A, mv) { A.moves.push(mv); A.fens.push(mv.after); A.pos.push(ended(mv.after)); }
+    function boardStart(id) {
+      const { job } = T, g = new Chess(job.fen), A = (T.a = { id, fens: [job.fen], moves: [], pos: [ended(job.fen)], cls: [], i: 0, best: job.best, game: job.game, saved: null, busy: false, ask: null });
+      job.moves.forEach((u) => boardAdd(A, g.move(asMove(u))));
+      A.i = Math.max(0, Math.min(A.moves.length, job.i ?? A.moves.length));
+      T.state = "play"; boardShow(null);
+    }
+    // from: the ply shown before (one step is animated), null = set up the position
+    function boardShow(from, animate = true) {
+      const A = T.a, d = from === null ? 0 : A.i - from;
+      T.ch = new Chess(A.fens[A.i]); A.ask = null; T.state = "play";
+      if (d === 1) play(A.moves[A.i - 1], animate);
+      else if (d === -1) { board.undoMove(A.moves[A.i]); KBBoard.sound(KBBoard.sndFor(A.moves[A.i], false)); }
+      else board.setPosition(A.fens[A.i]);
+      boardDecor(d > 0); boardSave(); panel(); boardLive(A);
+    }
+    function boardDecor(fx) {
+      const A = T.a, mv = A.moves[A.i - 1], c = A.cls[A.i - 1], p = A.pos[A.i];
+      if (mv) board.setLast(mv.from, mv.to);
+      if (mv && c) mark({ mv, cls: c }, fx); else board.setBadge(null);
+      board.showMate(p && p.mate ? A.fens[A.i] : "");
+      board.setHint(A.best && p && p.lines.length ? p.lines[0].uci : null);
+    }
+    const boardGo = (i) => { const A = T && T.a; if (!A) return; const from = A.i; A.i = Math.max(0, Math.min(A.moves.length, i)); if (A.i !== from || A.ask) boardShow(A.ask ? null : from); };
+    function boardMove(from, to, dropped, piece) {
+      const A = T.a, pc = T.ch.get(from);
+      if (!piece && pc && pc.type === "p" && /[18]$/.test(to)) { A.ask = { from, to }; T.state = "ask"; return panel(); } // which piece?
+      let mv; try { mv = T.ch.move({ from, to, promotion: piece }); } catch { return; }
+      const next = A.moves[A.i];
+      if (!next || uciOf(next) !== uciOf(mv)) { // another move than the one that follows here: the line goes on from it
+        if (next && A.game && !A.saved) A.saved = { fens: A.fens.slice(), moves: A.moves.slice(), pos: A.pos.slice(), cls: A.cls.slice(), i: A.i };
+        A.moves.length = A.i; A.cls.length = Math.min(A.cls.length, A.i); A.fens.length = A.pos.length = A.i + 1;
+        boardAdd(A, mv);
+      }
+      A.i++; boardShow(A.i - 1, !dropped);
+    }
+    function boardBack() { const A = T.a; Object.assign(A, A.saved, { saved: null }); boardShow(null); } // to the pasted game, where you left it
+    // What to look at next: the position on the board at once with a short search, then properly, then the one before it, then the rest
+    function boardNext(A) {
+      const full = (fen) => FGRCore.needDepth(fen, Math.min(env.engine().depth || 14, 14)), n = A.fens.length;
+      const k = [A.i, A.i - 1, ...A.fens.keys()].find((x) => x >= 0 && x < n && !(A.pos[x] && A.pos[x].full));
+      if (k === undefined) return null;
+      const fen = A.fens[k], d = full(fen), quick = k === A.i && !A.pos[k] && d > 8 && !cache[FGRCore.fenKey(fen) + "@" + d];
+      return { k, fen, d: quick ? 8 : d, full: !quick };
+    }
+    async function boardLive(A) {
+      if (A.busy) return; A.busy = true;
+      const here = () => alive(A.id) && T.a === A;
+      try {
+        for (let j; here() && (j = boardNext(A));) {
+          const lines = await analyse(j.fen, j.d);
+          if (!here()) return;
+          if (A.fens[j.k] !== j.fen) continue; // the line was changed meanwhile
+          A.pos[j.k] = { terminal: false, mate: false, lines, full: j.full };
+          const had = A.cls[A.i - 1];
+          [j.k - 1, j.k].forEach((m) => {
+            const a = A.pos[m], b = A.pos[m + 1];
+            if (A.moves[m] && !A.cls[m] && a && b && a.full && b.full && a.lines.length) A.cls[m] = FGRCore.classifyMove(A.moves[m], a, b);
+          });
+          if (!A.ask && (j.k === A.i || (!had && A.cls[A.i - 1]))) boardDecor(!had);
+          panel();
+        }
+      } catch { if (here()) env.toast(t("The engine could not check this move.")); }
+      finally { A.busy = false; }
+    }
+    const put = (el, html) => { if (el.dataset.html === html) return false; el.innerHTML = html; el.dataset.html = html; return true; }; // unchanged buttons stay: a click must not lose its target
+    function boardPanel() {
+      const A = T.a; if (!A) return;
+      const fen = A.fens[A.i], p = A.pos[A.i], sign = fen.split(" ")[1] === "w" ? 1 : -1, line = p && p.lines[0], mv = A.moves[A.i - 1], c = A.cls[A.i - 1];
+      // evaluation, always seen from White; while a new position is being looked at the bar keeps its last value
+      if (p) { const w = p.terminal ? (p.mate ? 0 : 0.5) : winOf(line); A.w = sign > 0 ? w : 1 - w; }
+      const ev = p && p.terminal ? (p.mate ? t("Checkmate") : t("Stalemate")) : line ? evS(line, sign) : "…";
+      $("#trEval i").style.width = ((A.w ?? 0.5) * 100).toFixed(1) + "%"; $("#trEval").classList.toggle("flipped", board.flipped);
+      const name = window.KBOpenings && KBOpenings.find(A.fens.slice(0, A.i + 1));
+      let h = `<div class="trn-ev"><b>${ev}</b><span>${esc(name ? name.name : sideText(sign > 0 ? "w" : "b"))}</span></div>`;
+      if (mv) {
+        const b = A.pos[A.i - 1] && A.pos[A.i - 1].lines[0], bm = b && c && !["best", "book", "brilliant", "great"].includes(c) && b.uci !== uciOf(mv) && tryMove(A.fens[A.i - 1], b.uci);
+        h += `<p class="trn-played">${c ? badge(c) : ""}<span>${esc(sayFull(mv))}</span></p><p>${c ? esc(CLS[c].name) + (bm && bm.mv ? ". " + t("{m} was better.", { m: esc(sayFull(bm.mv)) }) : "") : t("Checking your move …")}</p>`;
+      }
+      put($("#trTask"), h);
+      h = "";
+      if (A.ask) h += `<p class="trn-prompt">${t("Which piece should the pawn become?")}</p>`;
+      else if (A.best && p) h += p.lines.slice(0, 2).map((l) => { // the engine's two best moves with how it goes on; a click plays the move
+        const g = new Chess(fen), said = []; try { (l.pv && l.pv.length ? l.pv : [l.uci]).slice(0, 6).forEach((u) => said.push(g.move(asMove(u)).san)); } catch { /* shows what is legal */ }
+        return said.length ? `<button class="trn-line" data-play="${esc(l.uci)}"><b>${evS(l, sign)}</b><span><strong>${esc(said[0])}</strong> ${esc(said.slice(1).join(" "))}</span></button>` : "";
+      }).join("");
+      const first = +A.fens[0].split(" ")[5] || 1, off = A.fens[0].split(" ")[1] === "b" ? 1 : 0;
+      h += `<div class="trn-moves">${A.moves.map((m, k) => { const n = k + off; return `${n % 2 === 0 || !k ? `<i>${first + (n >> 1)}${n % 2 ? "…" : "."}</i>` : ""}<button data-ply="${k + 1}" class="${k + 1 === A.i ? "on" : ""}"${k + 1 === A.i ? ' aria-current="true"' : ""}>${esc(m.san)}${A.cls[k] && !["best", "excellent", "good", "book"].includes(A.cls[k]) ? badge(A.cls[k]) : ""}</button>`; }).join("")}</div>`;
+      if (!A.moves.length) h += `<p class="trn-prompt">${t("Move a piece of either side.")}</p>`;
+      const res = $("#trRes");
+      if (put(res, h)) {
+        res.querySelectorAll("[data-ply]").forEach((b) => (b.onclick = () => boardGo(+b.dataset.ply)));
+        res.querySelectorAll("[data-play]").forEach((b) => (b.onclick = () => { const u = asMove(b.dataset.play); boardMove(u.from, u.to, false, u.promotion || undefined); }));
+        const cur = res.querySelector(".trn-moves .on"); if (cur && A.shown !== A.i) cur.scrollIntoView({ block: "nearest" });
+        A.shown = A.i;
+      }
+      const btn = (id, label, title, off2) => `<button class="trn-btn" id="${id}"${title ? ` title="${title}" aria-label="${title}"` : ""}${off2 ? " disabled" : ""}>${label}</button>`;
+      const B = A.ask ? ["q", "r", "b", "n"].map((x) => `<button class="trn-btn" data-prom="${x}">${t(NAME[x])}</button>`).join("") + btn("trCancel", t("Cancel"))
+        : btn("trUndo", "←", t("Back"), !A.i) + btn("trFwd", "→", t("Forward"), A.i >= A.moves.length) + btn("trFlip", "⇅", t("Flip board"))
+          + `<button class="trn-btn" id="trBest" aria-pressed="${A.best}">${t("Best move")}</button>` + (A.saved ? btn("trGame", t("Back to the game")) : "") + btn("trNew", t("New board"));
+      if (!put($("#trBtns"), B)) return;
+      const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
+      on("#trUndo", () => boardGo(A.i - 1)); on("#trFwd", () => boardGo(A.i + 1)); on("#trGame", boardBack); on("#trCancel", () => boardShow(null));
+      on("#trFlip", () => { board.setFlipped(!board.flipped, true); boardSave(); panel(); });
+      on("#trBest", () => { A.best = !A.best; boardDecor(false); boardSave(); panel(); });
+      on("#trNew", () => { T.jobs[T.i] = boardJob({ flip: board.flipped, best: A.best }); loadJob(); });
+      document.querySelectorAll("#trBtns [data-prom]").forEach((b) => (b.onclick = () => { const q = A.ask; A.ask = null; T.state = "play"; boardMove(q.from, q.to, false, b.dataset.prom); }));
+    }
+
     // ----- buttons -----
     async function hint() {
       if (!T || T.state !== "play") return;
@@ -850,6 +1001,7 @@ window.KBTraining = (() => {
     function panel() {
       const { job, state } = T, more = T.i + 1 < T.jobs.length, B = [];
       Object.assign($("#trfull").dataset, { state, moves: T.log.length ? "some" : "none" }); // phones show less in some states, see training.css
+      if (job.type === "board") return boardPanel();
       $("#trTask").innerHTML = task();
       $("#trSteps").innerHTML = T.max > 1 ? Array.from({ length: T.max }, (_, i) => `<i class="${i < T.log.length ? "done" : i === T.log.length && !["solved", "learned"].includes(state) ? "cur" : ""}"></i>`).join("") : "";
       if (job.type === "coach") return coachPanel();

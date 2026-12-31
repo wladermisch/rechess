@@ -3,7 +3,7 @@
 ## Unreleased
 - Livelier board: pieces lift, glide and land, captured pieces are knocked off the board, checks and castling have their own motion, and the rating of a move lands together with the piece. Good moves in a row are counted and sound higher each time; a won game or a cleanly solved exercise ends with confetti. Can be turned off under Settings → Board & sound → Celebrate good moves, and is off when the system asks for reduced motion.
 - Web app review: captured material next to the names, a closing line with accuracy and longest run, and a button that opens the game on the analysis board.
-- Panel on chess.com and Lichess, new layout: a large "Next key moment" button (key N), a table of both players in which a click jumps to the move, buttons to practise a mistake or open the game on the analysis board, and a button to make the panel smaller. After a weaker move the arrow shows the better one that was missed.
+- Panel on chess.com and Lichess, new layout: a large "Next key moment" button (key N), a table of both players in which a click jumps to the move, buttons to practise a mistake or open the game on the analysis board, and a button to make the panel smaller. The green arrow always belongs to the side to move.
 - Quick search in the dashboard (Ctrl + K): pages, settings, your games and other players in one field.
 - Training opens with one page that shows every exercise and how far you are.
 - Overview: what you can do now comes first (last game, daily puzzle, your most frequent mistake), the statistics follow. A layout you arranged yourself stays; "Reset" gives the new one.

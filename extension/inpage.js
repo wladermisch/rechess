@@ -567,7 +567,7 @@
     const prog = S.error || !S.status ? "" : `<div><div class="prog"><div style="width:${((S.progress || 0) * 100).toFixed(1)}%"></div></div><div class="sub2">${esc(S.status)}</div></div>`;
     const btn = (id, icon, label, title, cls = "") => `<button id="${id}" class="${cls}" title="${title}">${KBIcon(icon, 17)}<span>${label}</span></button>`;
     body.className = "wrap" + (S.min ? " min" : "") + (fresh ? " fresh" : "");
-    body.innerHTML = `<div class="head"><b>${LOGO_SVG}Rechess</b><span class="tip"><button class="tog ${S.showBest !== false ? "on" : ""}" id="bestBtn" aria-pressed="${S.showBest !== false}">${KBIcon("starOn", 13)}${t("Best move")}</button><span class="tt">${t("Green arrow: after a weaker move the better one that was missed, otherwise the engine's choice for the next move if the game went differently.")}</span></span><button class="ib" id="minBtn" title="${S.min ? t("Show everything") : t("Make the panel smaller")}" aria-label="${S.min ? t("Show everything") : t("Make the panel smaller")}" aria-expanded="${!S.min}">${KBIcon(S.min ? "up" : "down", 18)}</button><button class="ib" id="close" title="${t("Hide Rechess")}" aria-label="${t("Hide Rechess")}">${KBIcon("close", 17)}</button></div>
+    body.innerHTML = `<div class="head"><b>${LOGO_SVG}Rechess</b><span class="tip"><button class="tog ${S.showBest !== false ? "on" : ""}" id="bestBtn" aria-pressed="${S.showBest !== false}">${KBIcon("starOn", 13)}${t("Best move")}</button><span class="tt">${t("Green arrow: the best move for the side to move, if the game went differently.")}</span></span><button class="ib" id="minBtn" title="${S.min ? t("Show everything") : t("Make the panel smaller")}" aria-label="${S.min ? t("Show everything") : t("Make the panel smaller")}" aria-expanded="${!S.min}">${KBIcon(S.min ? "up" : "down", 18)}</button><button class="ib" id="close" title="${t("Hide Rechess")}" aria-label="${t("Hide Rechess")}">${KBIcon("close", 17)}</button></div>
       <div class="coach"><div class="avatar" aria-hidden="true">♞</div><div class="bubble">${bubbleHtml()}</div></div><div class="maia" id="maia" hidden></div>${prog}
       ${done ? `<div class="acts"><button id="keyBtn" class="main" ${keys.length ? "" : "disabled"} title="${t("Jumps to the next brilliant move or mistake. Key: N")}">${KBIcon("skip", 17)}<span>${keys.length ? t("Next key moment") : t("Nothing notable")}</span></button>${canTrain() ? btn("trainBtn", "target", t("Practise"), t("Find the better move yourself, in the training"), "opt") : ""}${btn("boardBtn", "board", t("Analysis board"), t("Opens this game on the Rechess analysis board to try out moves"), "opt")}</div>` : ""}${summaryHtml()}
       <div class="foot">${done ? btn("shareBtn", "share", S.shared || t("Share"), t("Copy a link to this analysis. Anyone with it can view it in the Rechess web app, no account needed.")) : ""}${btn("dash", "grid", t("Dashboard"), t("Open dashboard"))}<button id="setBtn" aria-expanded="${!!S.setOpen}" title="${t("Analysis settings")}">${KBIcon("gear", 17)}<span>${t("Settings")}</span></button></div>
@@ -779,16 +779,15 @@
     const svg = o.querySelector(".fgr-arrows");
     svg.innerHTML = "";
     const p = v.pos;
-    // after a weaker move: the better one that was missed, as the panel says. Otherwise the best next move, only where the
-    // game went differently; in your own line simply the best move.
+    // always for the side to move: the best move, only where the game went differently; in your own line simply the best move.
+    // (the better move the last one missed is named in the panel)
     if (S.showBest !== false && S.cls.length) {
-      const miss = S.cur > 0 ? missed(S.cur) : "", m = v.next, next = p && p.lines.length && (m || S.cur === OFF) ? p.lines[0].uci : "";
-      const u = miss || (next && m && next === uciOf(m) ? "" : next);
+      const m = v.next, best = p && p.lines.length && (m || S.cur === OFF) ? p.lines[0].uci : "", u = best && m && best === uciOf(m) ? "" : best;
       if (u) {
         const [x1, y1] = sqCenter(u.slice(0, 2), flipped), [x2, y2] = sqCenter(u.slice(2, 4), flipped);
         const a = Math.atan2(y2 - y1, x2 - x1), hl = 0.4;
         const ex = x2 - Math.cos(a) * hl * 0.8, ey = y2 - Math.sin(a) * hl * 0.8;
-        svg.innerHTML = `<g opacity="${miss || S.cur === OFF ? 0.85 : 0.5}" fill="#81b64c" stroke="#81b64c"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke-width=".17" stroke-linecap="round"/><polygon stroke="none" points="${x2},${y2} ${x2 - Math.cos(a - 0.45) * hl},${y2 - Math.sin(a - 0.45) * hl} ${x2 - Math.cos(a + 0.45) * hl},${y2 - Math.sin(a + 0.45) * hl}"/></g>`;
+        svg.innerHTML = `<g opacity="${S.cur === OFF ? 0.85 : 0.7}" fill="#81b64c" stroke="#81b64c"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke-width=".17" stroke-linecap="round"/><polygon stroke="none" points="${x2},${y2} ${x2 - Math.cos(a - 0.45) * hl},${y2 - Math.sin(a - 0.45) * hl} ${x2 - Math.cos(a + 0.45) * hl},${y2 - Math.sin(a + 0.45) * hl}"/></g>`;
       }
     }
   }

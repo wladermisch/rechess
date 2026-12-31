@@ -1114,7 +1114,7 @@
   "Find anything (Ctrl + K)": "Alles finden (Strg + K)",
   "Find the better move in your own games.": "Finde den besseren Zug in deinen eigenen Partien.",
   "Find the better move yourself, in the training": "Den besseren Zug selbst finden, im Training",
-  "Green arrow: after a weaker move the better one that was missed, otherwise the engine's choice for the next move if the game went differently.": "Grüner Pfeil: nach einem schwächeren Zug der verpasste bessere, sonst die Wahl der Engine für den nächsten Zug, falls die Partie anders weiterging.",
+  "Green arrow: the best move for the side to move, if the game went differently.": "Grüner Pfeil: der beste Zug für die Seite, die am Zug ist, falls die Partie anders weiterging.",
   "Jumps to the next brilliant move or mistake. Key: N": "Springt zum nächsten brillanten Zug oder Fehler. Taste: N",
   "Learn the first moves, then play them from memory.": "Lerne die ersten Züge und spiele sie dann auswendig.",
   "Light, sparks and a rising tone on brilliant moves and on a run of good ones.": "Licht, Funken und steigende Töne bei brillanten Zügen und bei einer Serie guter Züge.",

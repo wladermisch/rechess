@@ -5,39 +5,39 @@
 <p align="center">
 Post-game analysis for chess.com that runs on your own machine, plus a dashboard for your account.<br>
 <br>
-<img alt="Web app users" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fkibitz-users.ermisch-wlad.workers.dev%2Fstats&query=%24.users&label=web%20app%20users&color=7a88ff"><br>
+<img alt="Browsers using the web app" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fkibitz-users.ermisch-wlad.workers.dev%2Fstats&query=%24.users&label=web%20app%20browsers&color=7a88ff"><br>
 <a href="https://rechess.pages.dev/">Website</a> · <a href="https://rechess.pages.dev/app/">Web app</a> · <a href="README.de.md">Deutsche Version</a>
 </p>
 
-<p align="center"><a href="https://github.com/wladermisch/rechess/releases/tag/v2.0.0"><img src="docs/banner-2.0.svg" width="900" alt="Rechess 2.0: the same everywhere. Sync between devices, widgets you shape, phone overview, favourite games"></a></p>
-
 <p align="center"><a href="https://ko-fi.com/wladermisch"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi"></a></p>
+
+<p align="center"><img src="docs/readme-review.webp" width="900" alt="Review of Morphy's Opera Game in the web app: board with best-move marker, accuracy of both players, evaluation graph and move list"></p>
+
+<p align="center"><sub>Morphy's "Opera Game" (1858), analysed by the built-in Stockfish and opened in the web app.</sub></p>
 
 Rechess is a Chrome/Edge extension (Manifest V3). After a game it replaces the *Game Review* button on chess.com with its own, analyses the game locally with Stockfish and shows the result inside the normal chess.com page: classification badges on the board, best-move arrow, evaluation graph, accuracy and move categories. A separate dashboard shows statistics for your account.
 
 > **Not affiliated with chess.com.** Rechess is an independent hobby project. "Chess.com" is a trademark of its owner. The extension only uses the public chess.com API and the pages you already have open.
 
-## Why Rechess
+## Quick start
 
-- **Free, with no subscription.** Unlimited game reviews, no daily limit, no paid tier that unlocks the good parts.
-- **No ads and no upsell.** Nothing interrupts your review. The only support link is an optional Ko-fi button you can hide.
-- **No account and no sign-up.** Rechess only needs your public chess.com username.
-- **Private by design.** The engine runs on your own device. Your games and analyses are not uploaded and stay in your browser.
-- **Public source code.** The whole code is in this repository: anyone can read it, check that nothing is uploaded, and help improve it with a pull request. It may not be copied, rebranded or sold (see [License](#license-and-credits)).
-- **Works on the real game page.** No separate site to copy games into: the review appears right inside chess.com, and the web app covers phones and tablets.
-- **Your choice of engine.** Stockfish 19 Lite is built in. Stockfish 19 Full and the human-like Maia 3 are optional downloads.
-- **Fair play.** Only finished games are analysed, never a live one.
+- **Without installing:** open the [web app](https://rechess.pages.dev/app/), enter a chess.com or Lichess name, pick a game.
+- **As an extension:** see [Install](#install).
+- **From source:** clone the repository, open `chrome://extensions`, turn on Developer mode, **Load unpacked**, choose `extension/`. There is no build step.
+
+Rechess is free, needs no account, shows no ads and only analyses finished games.
 
 ## Features
 
 - **Analysis on the real game page.** The native board, sounds and animations stay. Rechess adds a card to the sidebar and a small overlay on the board.
 - **Local engine.** Stockfish 19 Lite (WebAssembly) runs in your browser. Nothing is uploaded.
 - **Move categories** modelled on chess.com: Brilliant, Great, Theory, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder, with accuracy per player.
-- **Fast on laptops.** A pool of single-thread engines analyses positions in parallel. Three presets (Eco, Balanced, Maximum), a quick shallow pass and a position cache keep it quick.
+- **Parallel analysis.** A pool of single-thread engines works on different positions. Three presets (Eco, Balanced, Maximum), a quick shallow pass and a position cache save time.
 - **Dashboard** (click the toolbar icon or the *Rechess* entry in the chess.com sidebar):
   - Overview of your account: ratings, results, activity, openings, weekdays, how games end, a rating goal, your form and more. Each widget can be turned on or off, dragged into place and made wide or narrow.
   - **Performance** tab: your blunders, mistakes, misses and brilliant moves as board diagrams, accuracy per game phase, jump straight to the move in the game.
-  - **Training** tab: a daily puzzle, puzzles from your own mistakes, openings and endgames, with a daily streak.
+  - Quick search with Ctrl + K: pages, settings, your games and other players in one field.
+  - **Training** tab: a daily puzzle, an analysis board for both sides, puzzles from your own mistakes, openings and endgames, with a daily streak.
   - Games table, batch analysis of your latest games, settings (engine, depth, presets), explanations.
   - Quick switch between several chess.com accounts, and a Lichess account alone or next to chess.com.
   - **Take Take Take** works too: games there are played on Lichess. Enter your Lichess name or paste your Take Take Take profile link; Take Take Take game links can be analysed directly.
@@ -72,24 +72,27 @@ There is no store listing yet, so you load it as an unpacked extension.
 
 1. On a finished game, Rechess fetches the PGN from the public chess.com game archive.
 2. A background (offscreen) document runs a pool of Stockfish workers and evaluates every position with two lines.
-3. Moves are classified from the change in win probability. Accuracy uses a formula fitted to real chess.com values.
+3. Moves are classified from the change in win probability. Accuracy uses a formula fitted to chess.com values.
 4. The result is drawn into the page and stored locally for the dashboard.
 
-Details and limits:
+## Limits
 
-- Categories and accuracy are **approximations**. In tests against real chess.com reviews the mean accuracy difference was about 5 points. Brilliant and Great moves are the least reliable categories.
+- Categories and accuracy are **approximations**. The formula was fitted on 29 chess.com reviews and differs from those by about 5 points on average; this is not an independent test. Brilliant and Great are the least reliable categories.
 - Only finished games can be analysed.
+- The extension runs in Chrome and Edge and is loaded unpacked; it is not in a store yet.
+- Changes on chess.com's pages can break the in-page review until Rechess is updated.
 - The interface is available in English and German.
 
 ## Privacy
 
-- Settings, game statistics, analyses and an engine cache are stored in `chrome.storage.local` on your machine.
-- The extension talks only to `chess.com` and `api.chess.com`.
-- The extension: no analytics, no accounts, no server of its own.
-- Sync (optional, off until you set it up): your settings go to the sync server you pick, encrypted on your device. The server stores them under an anonymous token and cannot read them.
-- The web app counts users anonymously: once a day it sends a SHA-256 hash of your chess.com name with a timestamp to a small Cloudflare Worker (source in `worker/`). No clear-text names, IP addresses or games are stored.
-- Take Take Take links: the web app can't read Take Take Take pages itself, so the same worker fetches the public game or profile page for it (kept 5 minutes, nothing stored about who asked). The extension reads them directly.
-- Your username is read from the chess.com page you are signed in to. You can also enter it by hand in the settings.
+- Settings, game statistics, analyses and an engine cache stay in your browser's storage.
+- No analytics and no account. The analysis itself runs on your device.
+- The extension requests data from `chess.com` and `api.chess.com`; from `lichess.org` and `taketaketake.com` when you use them; and from GitHub to look for a new version (at most once an hour while the dashboard is in use) and to download it.
+- Only if you choose to: the larger engines are downloaded from `unpkg.com`, `cdn.jsdelivr.net` and `huggingface.co`.
+- Sync is off until you set it up. The server list comes from `rechess.pages.dev`; your settings go to the server you pick, encrypted on your device. The server stores them under a token and cannot read them.
+- The web app counts itself anonymously: a browser reports once that it uses it, in a request without any data. A small Cloudflare Worker (source in `worker/`) keeps one number: no names, no IDs, no IP addresses. The number counts browsers, not people, and is approximate.
+- For Take Take Take links the web app asks the same worker to fetch the public game or profile page (cached for 5 minutes).
+- Your username is read from the chess.com page you are signed in to. You can also enter it by hand.
 
 ## Support the project
 
@@ -104,22 +107,29 @@ Rechess is free, its source code is public, and I build it in my spare time. If 
 There is no build step. The code is plain JavaScript.
 
 ```
-extension/
-  manifest.json      MV3 manifest
-  background.js      service worker (offscreen document, API proxy, dashboard)
-  offscreen.*        Stockfish worker pool
-  content.js/css     button replacement, sidebar entry, auto-start
-  inpage.js          analysis card and board overlay
-  core.js            classification, accuracy, key moments (shared with dashboard)
-  dashboard.*        dashboard page
-  detect-main.js     reads the signed-in username from the page
-  lib/               Stockfish 19 Lite, chess.js
-  fonts/ icons/
-  i18n.js            tiny translation helper (English strings are the keys)
-  locales/           translations, one file per language (de.js)
+extension/           the extension (MV3, plain JavaScript)
+  background.js        service worker
+  content.js, inpage.js  button and review card on chess.com
+  core.js              move labels, accuracy, key moments, share links
+  pool.js, offscreen.* Stockfish worker pool
+  dashboard.*          dashboard and statistics
+  sync.js              encrypted settings sync
+  updater.js           update of the unpacked extension
+  locales/, lib/       translations; Stockfish, chess.js
+docs/                website and web app (docs/app)
+server/              sync server (Node.js or Cloudflare Workers)
+worker/              user counter and Take Take Take relay
+scripts/sync-app.mjs copies shared code from extension/ to docs/app/
+tests/               Node tests for core.js, sync, server and worker
 ```
 
-Syntax check: `node --check extension/inpage.js` (repeat for the other files). For manual testing load the folder as an unpacked extension and open a finished game.
+Tests (Node.js 22.13 or newer, nothing to install):
+
+```sh
+node --test 'tests/*.test.mjs'
+```
+
+The [workflow](.github/workflows/build.yml) also checks the syntax and that `docs/app` matches `extension/`. After changing shared files run `node scripts/sync-app.mjs`. Test the extension itself by loading `extension/` unpacked and opening a finished game.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to help, including how to add a language.
 

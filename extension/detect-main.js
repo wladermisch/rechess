@@ -23,4 +23,18 @@
     try { const b = document.querySelector("wc-chess-board"); fens = (b && b.game && b.game.getHistoryFENs && b.game.getHistoryFENs()) || []; } catch {}
     document.dispatchEvent(new CustomEvent("fgr-line", { detail: JSON.stringify(fens) }));
   });
+  // chess.com's focus view (key Z) has no move list: the length of the game and going to a move come from the board
+  const game = () => { const b = document.querySelector("wc-chess-board"); return b && b.game; };
+  document.addEventListener("fgr-get-length", () => {
+    let n = 0; try { n = game().getRawLines()[0].length; } catch {}
+    document.dispatchEvent(new CustomEvent("fgr-length", { detail: String(n) }));
+  });
+  document.addEventListener("fgr-go", (e) => {
+    try {
+      const g = game(), { ply, from } = JSON.parse(e.detail);
+      if (from >= 0 && ply === from + 1) g.moveForward();
+      else if (from >= 0 && ply === from - 1) g.moveBackward();
+      else { if (from < 0 && g.resetToMainLine) g.resetToMainLine(); g.selectLineStart(); for (let i = 0; i < ply; i++) g.moveForward(); }
+    } catch {}
+  });
 })();

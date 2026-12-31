@@ -1,5 +1,18 @@
 // Runs the engines for the content script and the dashboard: they connect with a port, the work happens here.
 
+// Nobody connected for a minute: background.js closes this page (it opens it again when it is needed)
+let users = 0, idle = null;
+function restIfIdle() {
+  clearTimeout(idle);
+  if (!users) idle = setTimeout(() => { if (!users) { chrome.runtime.sendMessage({ type: "offscreen-idle" }).catch(() => {}); restIfIdle(); } }, 60000);
+}
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "engine" && port.name !== "maia") return;
+  users++; restIfIdle();
+  port.onDisconnect.addListener(() => { users--; restIfIdle(); });
+});
+restIfIdle();
+
 // Stockfish. Messages: { t: "config", … }, then { t: "analyse", id, fen, depth } -> { id, lines } or { id, error }
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "engine") return;

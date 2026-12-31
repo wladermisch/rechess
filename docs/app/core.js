@@ -60,6 +60,14 @@
   }
 
   // moves: chess.js-Züge (verbose), pos: [{fen, terminal, mate, lines}] je Stellung (n+1)
+  // Kalibriert an 29 echten chess.com-Auswertungen (hohe und niedrige Genauigkeit):
+  // mittlere Abweichung ~5 Punkte. Die Lichess-Formel lag bei schwächeren Partien ~13 Punkte zu hoch.
+  function moveAcc(wpB, wpA) {
+    const d = Math.max(0, (wpB - wpA) * 100);
+    return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.1112 * Math.pow(d, 0.8)) - 3.1669));
+  }
+  // Mittelwert aus arithmetischem und harmonischem Mittel (bestraft einzelne Patzer stärker)
+  const meanAcc = (a) => (a.length ? (a.reduce((x, y) => x + y, 0) / a.length + a.length / a.reduce((s, x) => s + 1 / Math.max(x, 1), 0)) / 2 : null);
   function classify(moves, pos) {
     const out = [];
     let book = true;
@@ -85,18 +93,20 @@
       if (book && i < 10 && ["best", "excellent"].includes(c) && Math.abs(effCp(before.lines[0] || { cp: 0 })) < 80) c = "book";
       else book = false;
       out.push(c);
-      // Kalibriert an 29 echten chess.com-Auswertungen (hohe und niedrige Genauigkeit):
-      // mittlere Abweichung ~5 Punkte. Die Lichess-Formel lag bei schwächeren Partien ~13 Punkte zu hoch.
-      const d = Math.max(0, (wpB - wpA) * 100);
-      m._acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.1112 * Math.pow(d, 0.8)) - 3.1669));
+      m._acc = moveAcc(wpB, wpA);
     });
     const acc = {};
-    for (const col of ["w", "b"]) {
-      const a = moves.filter((m) => m.color === col).map((m) => m._acc);
-      // Mittelwert aus arithmetischem und harmonischem Mittel (bestraft einzelne Patzer stärker)
-      acc[col] = a.length ? (a.reduce((x, y) => x + y, 0) / a.length + a.length / a.reduce((s, x) => s + 1 / Math.max(x, 1), 0)) / 2 : null;
-    }
+    for (const col of ["w", "b"]) acc[col] = meanAcc(moves.filter((m) => m.color === col).map((m) => m._acc));
     return { cls: out, acc };
+  }
+
+  // One move of a line that is still being played; "book" only where the position is in the opening list
+  function classifyMove(m, before, after) {
+    let c = classify([m], [before, after]).cls[0];
+    const known = window.KBOpenings && KBOpenings.at(m.after);
+    if (c === "book" && !known) c = m.from + m.to + (m.promotion || "") === before.lines[0].uci ? "best" : "excellent";
+    else if (known && ["best", "excellent"].includes(c)) c = "book";
+    return c;
   }
 
   // Schlüsselmomente (Patzer, Brillante …) mit Stellung vor dem Zug – fürs Dashboard
@@ -162,12 +172,25 @@
 
   const fenKey = (fen) => fen.split(" ").slice(0, 4).join(" ");
 
-  // Position cache: { d: depth, l: lines, m: model }. Entries without a model are from versions that only had Lite.
+  // Position cache: { d: depth, l: lines, m: model, u: minute of the last use }. Entries without a model are from versions that only had Lite.
+  const minute = () => Math.round(Date.now() / 6e4);
   const FORCED_DEPTH = 6; // only one legal move: a shallow look is enough
   const needDepth = (fen, depth) => (new Chess(fen).moves().length === 1 ? Math.min(FORCED_DEPTH, depth) : depth);
-  const cacheGet = (cache, fen, depth, model) => { const h = cache[fenKey(fen)]; return h && h.l && h.l.length && h.d >= depth && (h.m || "lite") === (model || "lite") ? h.l : null; };
-  const cachePut = (cache, fen, depth, model, lines) => { if (lines && lines.length) cache[fenKey(fen)] = { d: depth, l: lines.map((l) => ({ uci: l.uci, cp: l.cp, mate: l.mate })), m: model || "lite" }; };
-  function cacheTrim(cache, max = 4000) { const k = Object.keys(cache); k.slice(0, Math.max(0, k.length - max)).forEach((x) => delete cache[x]); return cache; }
+  const cacheGet = (cache, fen, depth, model) => { const h = cache[fenKey(fen)]; if (!(h && h.l && h.l.length && h.d >= depth && (h.m || "lite") === (model || "lite"))) return null; h.u = minute(); return h.l; };
+  const cachePut = (cache, fen, depth, model, lines) => { if (lines && lines.length) cache[fenKey(fen)] = { d: depth, l: lines.map((l) => ({ uci: l.uci, cp: l.cp, mate: l.mate })), m: model || "lite", u: minute() }; };
+  // drops the positions not used for the longest time (the browser's storage does not keep the order of the keys)
+  function cacheTrim(cache, max = 4000) {
+    const k = Object.keys(cache);
+    if (k.length > max) k.sort((a, b) => (cache[a].u || 0) - (cache[b].u || 0)).slice(0, k.length - max).forEach((x) => delete cache[x]);
+    return cache;
+  }
+
+  // A position is terminal when no move is left, or when it ends the game. A draw by the fifty-move rule or by material in
+  // the middle of a game does not end it: the game went on, so those positions are evaluated like any other.
+  const positions = (fens) => fens.map((fen, i) => {
+    const g = new Chess(fen);
+    return { fen, terminal: g.moves().length === 0 || (i === fens.length - 1 && g.isGameOver()), mate: g.isCheckmate(), lines: [] };
+  });
 
   // Komplette Partie analysieren. cache: Objekt (wird ergänzt), cfg: Engine-Konfiguration.
   async function analyseGame({ pgn, engine, depth, cache, model, onProgress, isCancelled }) {
@@ -177,10 +200,7 @@
     const moves = c.history({ verbose: true });
     if (!moves.length) throw new Error(typeof t === "function" ? t("No moves") : "No moves");
     const fens = [moves[0].before, ...moves.map((m) => m.after)];
-    const pos = fens.map((fen) => {
-      const g = new Chess(fen);
-      return { fen, terminal: g.isGameOver(), mate: g.isCheckmate(), lines: [] };
-    });
+    const pos = positions(fens);
     const todo = [];
     pos.forEach((p, i) => {
       if (p.terminal) return;
@@ -206,12 +226,9 @@
   function finish(headers, moves, fens, pos) {
     const { cls, acc } = classify(moves, pos);
     return {
-      headers, plies: moves.length, acc, cnt: counts(moves, cls), moments: moments(moves, pos, cls), phase: phases(moves, fens),
+      ...packReview({ headers, moves, fens, cls, pos }), // komplette Daten zum erneuten Öffnen ohne Neuberechnung
+      plies: moves.length, acc, cnt: counts(moves, cls), moments: moments(moves, pos, cls), phase: phases(moves, fens),
       graph: pos.map((_, i) => Math.round(wpWhite(fens, pos, i) * 100)),
-      // Für die Web-App: komplette Daten zum erneuten Öffnen ohne Neuberechnung
-      cls, fens,
-      moves: moves.map((m) => ({ san: m.san, from: m.from, to: m.to, promotion: m.promotion || "", color: m.color })),
-      pos: pos.map((p) => ({ terminal: p.terminal, mate: p.mate, lines: (p.lines || []).map((l) => ({ uci: l.uci, cp: l.cp, mate: l.mate })) })),
     };
   }
 
@@ -289,10 +306,7 @@
     if (!moves.length) throw new Error("share: no moves");
     const fens = [moves[0].before, ...moves.map((m) => m.after)];
     const P = String(data.p || "").split(";");
-    const pos = fens.map((fen, i) => {
-      const g = new Chess(fen);
-      return { fen, terminal: g.isGameOver(), mate: g.isCheckmate(), lines: String(P[i] || "").split(",").map(lineOf).filter(Boolean) };
-    });
+    const pos = positions(fens).map((p, i) => ({ ...p, lines: String(P[i] || "").split(",").map(lineOf).filter(Boolean) }));
     if (pos.some((p) => !p.terminal && !p.lines.length)) throw new Error("share: engine lines missing");
     return { ...finish(h, moves, fens, pos), extra: data };
   }
@@ -354,5 +368,12 @@
     book: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M2.800 5.200C6 4 9.300 4.400 12 6.400c2.700-2 6-2.400 9.200-1.200V19c-3.200-1.200-6.500-.8-9.200 1.200C9.300 18.200 6 17.800 2.800 19z"/><path stroke="#a88865" stroke-width="1.600" d="M12 7v12.500"/></svg>`,
     miss: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="3.400" stroke-linecap="round" d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg>`,
   };
-  window.FGRCore = { ICON, SITE, ideas, classify, packReview, packShare, unpackShare, toPgn, counts, moments, phases, wp, effCp, wpStm, wpWhite, openEngine, analyseGame, fenKey, needDepth, cacheGet, cachePut, cacheTrim };
+  // what is known about a game, for the analysis board: names, ratings, result, date, time control, how it ended, accuracy
+  function gameInfo(H, acc) {
+    const o = { w: H.White, b: H.Black, wr: H.WhiteElo, br: H.BlackElo, r: H.Result, d: H.UTCDate || H.Date, tc: H.TimeControl, end: H.Termination, aw: acc && acc.w, ab: acc && acc.b };
+    return Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== "" && !/^\?/.test(v)).map(([k, v]) => [k, String(v).slice(0, 80)]));
+  }
+  // as part of an address: letters, digits, - and _ only
+  const packInfo = (o) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  window.FGRCore = { gameInfo, packInfo, ICON, SITE, ideas, classify, classifyMove, moveAcc, meanAcc, sanOfUci, packReview, packShare, unpackShare, toPgn, counts, moments, phases, wp, effCp, wpStm, openEngine, analyseGame, fenKey, needDepth, cacheGet, cachePut, cacheTrim };
 })();

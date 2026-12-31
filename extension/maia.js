@@ -40,7 +40,7 @@
     const base = new URL(".", location.href).href;
     await send({ t: "init", base, model, wasm });
   }
-  // -> { moves: [{ uci, san, p }] sorted by probability (legal moves only), win }
+  // -> { moves: [{ uci, san, p }] sorted by probability (legal moves only) }
   async function predict(fen, eloSelf, eloOppo) {
     if (!ready) ready = start().catch((e) => { ready = null; throw e; });
     await ready;
@@ -49,10 +49,9 @@
     const legal = new window.__Chess(fen).moves({ verbose: true });
     const ls = legal.map((m) => r.move[moveIndex(m, black)]);
     const mx = Math.max(...ls); const ex = ls.map((x) => Math.exp(x - mx)); const sum = ex.reduce((a, b) => a + b, 0);
-    const v = Array.from(r.value), vm = Math.max(...v), ve = v.map((x) => Math.exp(x - vm)), vs = ve.reduce((a, b) => a + b, 0);
     const moves = legal.map((m, i) => ({ uci: m.from + m.to + (m.promotion || ""), san: m.san, p: ex[i] / sum })).sort((a, b) => b.p - a.p);
-    return { moves, win: (ve[2] + 0.5 * ve[1]) / vs };
+    return { moves };
   }
   function close(why) { if (worker) worker.terminate(); worker = null; ready = null; waits.forEach((w) => w.rej(new Error(why || "closed"))); waits.clear(); }
-  window.KBMaia = { predict, close, tokens, moveIndex };
+  window.KBMaia = { predict, close };
 })();

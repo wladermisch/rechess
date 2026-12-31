@@ -40,6 +40,8 @@
       if (k === "settings" && v) {
         if (v.lang) localStorage.setItem("kb-lang", v.lang);
         if (v.username && v.username !== lsUser()) localStorage.setItem("kb-user", JSON.stringify(v.username));
+        if ("model" in v) localStorage.setItem("kb-model", v.model || "lite");
+        if ("maia" in v) localStorage.setItem("kb-maia", v.maia === false ? "0" : "1");
       }
     }
     const back = Object.keys(obj).filter((k) => k.startsWith("rv:")).map((k) => k.slice(3)); // analysed again after it was deleted

@@ -23,7 +23,7 @@ export const MIN = { settingsBytes: 64 * 1024, itemsBytes: 25 * 1024 * 1024, max
 
 // Everything a host can set. Values come from environment variables (see README.md).
 export function config(env = {}) {
-  const num = (k, d) => { const v = Number(env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
+  const num = (k, d) => { const v = String(env[k] ?? "").trim() === "" ? NaN : Number(env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
   const yes = (k, d) => (env[k] == null || env[k] === "" ? d : /^(1|true|yes|on)$/i.test(String(env[k])));
   return {
     name: String(env.RECHESS_NAME || "Rechess sync server"),
@@ -96,12 +96,11 @@ async function account(req, db, cfg, ip, create) {
     const day = Math.floor(now / 86400000), ipKey = await sha256hex("rechess-sync-ip:" + ip);
     const r = await db.get("SELECT n FROM newacc WHERE ip = ? AND day = ?", ipKey, day);
     if (r && r.n >= cfg.newPerIpDay) return { err: fail(429, "new-accounts") };
-    if (r) await db.run("UPDATE newacc SET n = n + 1 WHERE ip = ? AND day = ?", ipKey, day);
-    else await db.run("INSERT INTO newacc (ip, day, n) VALUES (?, ?, 1)", ipKey, day);
+    await db.run("INSERT INTO newacc (ip, day, n) VALUES (?, ?, 1) ON CONFLICT (ip, day) DO UPDATE SET n = n + 1", ipKey, day);
     await db.run("DELETE FROM newacc WHERE day < ?", day - 2);
   }
-  await db.run("INSERT INTO accounts (key, created, seen) VALUES (?, ?, ?)", key, now, now);
-  return { key, created: true };
+  await db.run("INSERT INTO accounts (key, created, seen) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING", key, now, now); // two first uploads at once
+  return { key };
 }
 
 export async function handle(req, db, cfg, ip) {
@@ -131,8 +130,11 @@ export async function handle(req, db, cfg, ip) {
         const cur = row ? row.rev : 0;
         if (b.rev !== cur) return fail(409, "conflict", row || { rev: 0 }); // changed on another device meanwhile: merge and send again
         const now = Date.now();
-        if (row) await db.run("UPDATE settings SET rev = ?, updated = ?, data = ? WHERE key = ? AND rev = ?", cur + 1, now, b.data, a.key, cur);
-        else await db.run("INSERT INTO settings (key, rev, updated, data) VALUES (?, 1, ?, ?)", a.key, now, b.data);
+        // the write itself checks the revision again: another device may have written since the line above
+        const done = row
+          ? await db.get("UPDATE settings SET rev = ?, updated = ?, data = ? WHERE key = ? AND rev = ? RETURNING rev", cur + 1, now, b.data, a.key, cur)
+          : await db.get("INSERT INTO settings (key, rev, updated, data) VALUES (?, 1, ?, ?) ON CONFLICT (key) DO NOTHING RETURNING rev", a.key, now, b.data);
+        if (!done) return fail(409, "conflict", (await db.get("SELECT rev, updated, data FROM settings WHERE key = ?", a.key)) || { rev: 0 });
         return json({ rev: cur + 1, updated: now });
       }
     }
@@ -163,9 +165,9 @@ export async function handle(req, db, cfg, ip) {
           const size = it.data ? it.data.length : 0;
           bytes += size - (old ? old.size : 0); if (!old) n++;
           if (bytes > cfg.itemsBytes || n > cfg.maxItems) return fail(507, "quota", { maxBytes: cfg.itemsBytes, maxItems: cfg.maxItems });
-          rev++;
           // a deleted analysis stays as an empty entry, so other devices learn of the deletion
-          await db.run("INSERT INTO items (key, item, rev, updated, size, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (key, item) DO UPDATE SET rev = excluded.rev, updated = excluded.updated, size = excluded.size, data = excluded.data", a.key, it.item, rev, now, size, it.data);
+          // the revision is taken inside the write, so two devices uploading at once can't get the same one
+          rev = (await db.get("INSERT INTO items (key, item, rev, updated, size, data) VALUES (?, ?, (SELECT COALESCE(MAX(rev), 0) + 1 FROM items WHERE key = ?), ?, ?, ?) ON CONFLICT (key, item) DO UPDATE SET rev = excluded.rev, updated = excluded.updated, size = excluded.size, data = excluded.data RETURNING rev", a.key, it.item, a.key, now, size, it.data)).rev;
         }
         return json({ rev });
       }
@@ -173,11 +175,7 @@ export async function handle(req, db, cfg, ip) {
 
     if (path === "/api/v1/account" && req.method === "DELETE") {
       const a = await account(req, db, cfg, ip, false); if (a.err) return a.err;
-      if (!a.none) {
-        await db.run("DELETE FROM items WHERE key = ?", a.key);
-        await db.run("DELETE FROM settings WHERE key = ?", a.key);
-        await db.run("DELETE FROM accounts WHERE key = ?", a.key);
-      }
+      if (!a.none) await dropAccount(db, a.key);
       return json({ deleted: true });
     }
     return fail(404, "not-found");
@@ -186,14 +184,15 @@ export async function handle(req, db, cfg, ip) {
   }
 }
 
+// everything stored for an account
+async function dropAccount(db, key) {
+  for (const table of ["items", "settings", "accounts"]) await db.run(`DELETE FROM ${table} WHERE key = ?`, key);
+}
+
 // Accounts nobody used for a long time (only if the host asked for it)
 export async function cleanup(db, cfg) {
   if (!cfg.deleteAfterDays) return 0;
   const old = await db.all("SELECT key FROM accounts WHERE seen < ?", Date.now() - cfg.deleteAfterDays * 86400000);
-  for (const { key } of old) {
-    await db.run("DELETE FROM items WHERE key = ?", key);
-    await db.run("DELETE FROM settings WHERE key = ?", key);
-    await db.run("DELETE FROM accounts WHERE key = ?", key);
-  }
+  for (const { key } of old) await dropAccount(db, key);
   return old.length;
 }

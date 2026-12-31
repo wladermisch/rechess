@@ -100,12 +100,22 @@
   // ---------- merging: per setting, what changed since the last sync wins; changed on both sides: this device ----------
   const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((y) => [y, x[y]])) : x));
   const eq = (a, b) => stable(a) === stable(b);
-  function merge(base, local, remote) {
+  function merge(base, local, remote, join) {
     const pick = (b, l, r) => (eq(l, r) ? l : eq(l, b) ? r : l);
     const B = (base && base.settings) || {}, L = local.settings || {}, R = remote.settings || {};
     const settings = {};
     new Set([...Object.keys(B), ...Object.keys(L), ...Object.keys(R)]).forEach((k) => { const v = pick(B[k], L[k], R[k]); if (v !== undefined) settings[k] = v; });
+    // favourites one by one, so stars set on two devices all stay; without a common state (joining) nothing counts as removed
+    const F = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {}), bf = join ? {} : F(B.favs), lf = F(L.favs), rf = F(R.favs);
+    if (L.favs || R.favs) settings.favs = Object.fromEntries([...new Set([...Object.keys(lf), ...Object.keys(rf)])].map((k) => [k, pick(bf[k], lf[k], rf[k])]).filter(([, v]) => v !== undefined));
     return { v: 1, settings, board: pick(base && base.board, local.board, remote.board), recent: pick(base && base.recent, local.recent, remote.recent) };
+  }
+
+  // What the server holds for this ID, without changing anything; null: no account there yet
+  async function peek(acc) {
+    const { aes } = await keys(acc.id);
+    try { return await unseal((await api(acc, "GET", "/api/v1/settings")).data, aes); }
+    catch (e) { if (e instanceof SyncError && e.status === 404) return null; throw e.name === "OperationError" ? new SyncError("decrypt", 0) : e; }
   }
 
   // One round: fetch, merge, store here, send. -> { doc, rev, changed (something came from another device) }
@@ -118,7 +128,7 @@
       try { const r = await api(acc, "GET", "/api/v1/settings"); rev = r.rev; remote = await unseal(r.data, aes); }
       catch (e) { if (!(e instanceof SyncError && e.status === 404)) throw e.name === "OperationError" ? new SyncError("decrypt", 0) : e; }
       const b = base || (first === "remote" ? local : null);
-      const doc = remote ? merge(b, local, remote) : local;
+      const doc = remote ? merge(b, local, remote, !base) : local;
       if (remote && eq(doc, remote)) return { doc, rev, changed: !eq(doc, local) };
       try {
         const r = await api(acc, "PUT", "/api/v1/settings", { rev, data: await seal(doc, aes) });
@@ -132,5 +142,5 @@
   }
   const remove = (acc) => api(acc, "DELETE", "/api/v1/account");
 
-  window.KBSync = { OFFICIAL, newId, parseId, normUrl, info, servers, run, remove, eq, SyncError };
+  window.KBSync = { newId, parseId, normUrl, info, servers, peek, run, remove, eq };
 })();

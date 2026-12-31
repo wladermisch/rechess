@@ -10,10 +10,10 @@
   const cls = (name, sym, col) => ({ get name() { return t(name); }, sym, col });
   const CLS = {
     brilliant: cls("Brilliant", "!!", "#26c2a3"), great: cls("Great", "!", "#749bbf"),
-    best: cls("Best", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M12 2.8l2.8 5.9 6.4.9-4.7 4.5 1.2 6.4L12 17.400 6.300 20.500l1.200-6.400L2.800 9.600l6.400-.9z"/></svg>`, "#81b64c"), excellent: cls("Excellent", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M2.500 10.200h4V21h-4zM8 10.200l3.700-6.600c1.600-.2 2.700 1.100 2.400 2.600l-.7 3.200h5.800a2 2 0 011.900 2.600l-2 6.800A2 2 0 0117.200 20.200H8z"/></svg>`, "#a3c96b"),
-    good: cls("Good", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round" d="M5 12.500l4.700 4.700L19 7.300"/></svg>`, "#95b776"), tricky: cls("Tricky", "!?", "#a46bd8"), book: cls("Theory", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M2.800 5.200C6 4 9.300 4.400 12 6.400c2.700-2 6-2.400 9.200-1.200V19c-3.200-1.200-6.500-.8-9.200 1.200C9.300 18.200 6 17.800 2.800 19z"/><path stroke="#a88865" stroke-width="1.600" d="M12 7v12.500"/></svg>`, "#a88865"),
+    best: cls("Best", FGRCore.ICON.best, "#81b64c"), excellent: cls("Excellent", FGRCore.ICON.excellent, "#a3c96b"),
+    good: cls("Good", FGRCore.ICON.good, "#95b776"), tricky: cls("Tricky", "!?", "#a46bd8"), book: cls("Theory", FGRCore.ICON.book, "#a88865"),
     inaccuracy: cls("Inaccuracy", "?!", "#f7c631"), mistake: cls("Mistake", "?", "#ffa459"),
-    miss: cls("Miss", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="3.400" stroke-linecap="round" d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg>`, "#ff7769"), blunder: cls("Blunder", "??", "#fa412d"),
+    miss: cls("Miss", FGRCore.ICON.miss, "#ff7769"), blunder: cls("Blunder", "??", "#fa412d"),
   };
   const ORDER = Object.keys(CLS);
   const BADGE = ["brilliant", "great", "tricky", "inaccuracy", "mistake", "miss", "blunder"];
@@ -58,6 +58,7 @@
   const dbPut = async (rec) => { MEM.set(rec.id, rec); await store("readwrite", (s) => s.put(rec)); };
   const dbGet = async (id) => (await store("readonly", (s) => s.get(id))) || MEM.get(id) || null;
   // Deleted analyses are remembered, otherwise the desktop dashboard or the extension would bring them back at the next sync
+  const dbGetAll = async (ids) => (await Promise.all(ids.map(dbGet))).filter(Boolean);
   const gone = () => new Set(LS.get("kb-deleted", []));
   const setGone = (s) => LS.set("kb-deleted", [...s].slice(-2000));
   const forget = async (ids) => { const s = gone(); ids.forEach((id) => s.add(String(id))); setGone(s); await deskDel(ids).catch(() => {}); };
@@ -66,7 +67,8 @@
     const rows = (await store("readonly", (s) => s.getAll())) || [...MEM.values()];
     return rows.sort((a, b) => b.ts - a.ts);
   };
-  const dbClear = async () => { const ids = (await dbAll()).map((r) => r.id); MEM.clear(); await store("readwrite", (s) => s.clear()); await forget(ids); };
+  const dbIds = async () => (await store("readonly", (s) => s.getAllKeys())) || [...MEM.keys()]; // without reading the analyses themselves
+  const dbClear = async () => { const ids = await dbIds(); MEM.clear(); await store("readwrite", (s) => s.clear()); await forget(ids); };
 
   // ---------- Small helpers ----------
   let toastTimer;
@@ -83,21 +85,32 @@
     if (!r.ok) throw new Error("chess.com: HTTP " + r.status);
     return r.json();
   }
+  // one monthly archive; the list and the overview need the same months of one refresh, so each is loaded once
+  const MONTHS = new Map();
+  function getMonth(url) {
+    if (!MONTHS.has(url)) { const p = getJson(url); MONTHS.set(url, p); p.catch(() => MONTHS.delete(url)); }
+    return MONTHS.get(url);
+  }
   const apiUser = () => encodeURIComponent(USER.toLowerCase());
 
   // ---------- Views ----------
   let current = "home", backTo = "#/", countNext = true; // countNext: the ratings count up when the home page comes into view
   // numbers count up from zero (once per visit of a page), unless reduced motion is asked for
   function countUp(root) {
-    if (!root || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!root || KBBoard.calm()) return;
     root.querySelectorAll("b").forEach((el) => {
-      const m = /^(\d+)$/.exec(el.textContent.trim()); if (!m) return;
+      const m = /^(\d+)(%?)$/.exec(el.textContent.trim()); if (!m) return;
       const end = +m[1], t0 = performance.now(), dur = 650;
-      const step = (now) => { const k = Math.min(1, (now - t0) / dur); el.textContent = String(Math.round(end * (1 - Math.pow(1 - k, 3)))); if (k < 1) requestAnimationFrame(step); };
+      const step = (now) => { const k = Math.min(1, (now - t0) / dur); el.textContent = Math.round(end * (1 - Math.pow(1 - k, 3))) + m[2]; if (k < 1) requestAnimationFrame(step); };
       requestAnimationFrame(step);
     });
   }
+  const TABS = ["home", "training", "games", "settings"];
   function show(name) {
+    // from tab to tab the page comes in from the side the tab lies on, everything else from below
+    const a = TABS.indexOf(current), b = TABS.indexOf(name), side = a >= 0 && b >= 0 && a !== b;
+    document.body.style.setProperty("--in-x", side ? (b > a ? "26px" : "-26px") : "0px"); document.body.style.setProperty("--in-y", side ? "0px" : "12px");
+    if (name === "home" && current !== "home" && window.KBWidgets) KBWidgets.fresh();
     current = name;
     if (name !== "view") backTo = name === "player" ? location.hash : "#/"; // "Back" in a review returns to the player it was opened from
     if (name === "home") countNext = true;
@@ -127,7 +140,7 @@
   }
   syncDeskClass(); // right away: early.js keeps the page hidden until the layout is known
   function route() {
-    const h = location.hash;
+    const h = location.hash, fd = $("#find"); if (fd && fd.open) fd.close();
     syncDeskClass();
     if (TRAINING.isOpen()) TRAINING.close(true); // back button while a puzzle is open
     if (!h.startsWith("#/training")) TRAINING.stopBackground();
@@ -155,6 +168,7 @@
 
   // ---------- Account data (cached, refreshed every time the app opens) ----------
   let PROFILE = LS.get("kb-profile", null), LIST = LS.get("kb-games", []);
+  let started = Promise.resolve(); // done when the analyses of the dashboard and the extension are here (at the start)
   let ARCH = [], AIDX = 0, shown = 30, refreshing = false, lastRefresh = 0, refreshErr = "";
   let LIP = LS.get("kb-liprofile", null), LIUNTIL = 0, LIMORE = false; // Lichess profile; paging through its games
   async function liGet(url, accept) {
@@ -176,15 +190,29 @@
       acc: me.analysis && me.analysis.accuracy != null ? me.analysis.accuracy : null,
     };
   }
-  // the next page of Lichess games, newest first (one JSON line per game)
-  async function liGames(max) {
-    const txt = await liGet(`https://lichess.org/api/games/user/${encodeURIComponent(LIU)}?max=${max}${LIUNTIL ? "&until=" + LIUNTIL : ""}&pgnInJson=true&accuracy=true&clocks=false&evals=false&opening=true`, "application/x-ndjson");
+  // a page of Lichess games before "until", newest first (one JSON line per game)
+  async function liPage(name, max, until) {
+    const txt = await liGet(`https://lichess.org/api/games/user/${encodeURIComponent(name)}?max=${max}${until ? "&until=" + until : ""}&pgnInJson=true&accuracy=true&clocks=false&evals=false&opening=true`, "application/x-ndjson");
     const rows = String(txt || "").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
-    LIMORE = rows.length === max;
-    if (rows.length) LIUNTIL = Math.min(...rows.map((g) => g.createdAt)) - 1;
-    return rows.map((g) => liItem(g)).filter(Boolean);
+    return { rows, more: rows.length === max, until: rows.length ? Math.min(...rows.map((g) => g.createdAt)) - 1 : until };
   }
-  const savedIds = async () => new Set((await dbAll()).map((r) => r.id));
+  async function liGames(max) {
+    const r = await liPage(LIU, max, LIUNTIL);
+    LIMORE = r.more; LIUNTIL = r.until;
+    return r.rows.map((g) => liItem(g)).filter(Boolean);
+  }
+  // current ratings by mode; Lichess: only modes with games and a settled rating
+  function ccRatings(stats) {
+    const out = {};
+    ["rapid", "blitz", "bullet", "daily"].forEach((k) => { const s = stats && stats["chess_" + k]; if (s && s.last) out[k] = s.last.rating; });
+    return out;
+  }
+  function liRatings(perfs) {
+    const out = {};
+    Object.entries({ rapid: "rapid", blitz: "blitz", bullet: "bullet", classical: "classical", correspondence: "daily" }).forEach(([pk, k]) => { const f = perfs && perfs[pk]; if (f && f.games && !f.prov) out[k] = f.rating; });
+    return out;
+  }
+  const savedIds = async () => new Set(await dbIds());
   function toItem(g, who = USER) {
     if (!g || !g.white || !g.black || g.rules !== "chess" || !g.pgn) return null;
     const isW = (g.white.username || "").toLowerCase() === who.toLowerCase();
@@ -205,51 +233,62 @@
   const histNow = () => { const h = LS.get("kb-hist", null); return h && h.k === histKey() && Array.isArray(h.games) ? h.games : []; };
   const LI_HOW = { mate: "checkmated", resign: "resigned", outoftime: "timeout", timeout: "abandoned", stalemate: "stalemate", draw: "agreed" };
   function openingFrom(pgn) {
-    const slug = (/\[ECOUrl "([^"]+)"\]/.exec(pgn || "") || [])[1];
-    try {
-      const body = String(pgn || "").replace(/^\[.*\]\s*$/gm, "").replace(/\{[^}]*\}/g, " ").replace(/\([^)]*\)/g, " ");
-      const sans = body.split(/\s+/).filter((w) => w && !/^\d+\.+$/.test(w) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(w)).slice(0, 30);
-      const c = new window.__Chess(), fens = [c.fen()];
-      for (const x of sans) { if (!c.move(x)) break; fens.push(c.fen()); }
-      const o = window.KBOpenings && KBOpenings.find(fens);
-      if (o) return o.name.split(":")[0];
-    } catch {}
+    const name = KBOpenings.family(pgn), slug = (/\[ECOUrl "([^"]+)"\]/.exec(pgn || "") || [])[1];
+    if (name) return name;
     if (!slug) return "";
     const words = slug.split("/").pop().split("-"), cut = words.findIndex((w) => /\d/.test(w)), w = (cut >= 0 ? words.slice(0, cut) : words).slice(0, 3);
     return w.join(" ");
   }
-  async function loadHist() {
+  // What it keeps: past months of chess.com never change, so only the newest ones are asked for again; Lichess is asked for the
+  // last two weeks. Once a day, with "force" (the refresh button) or for a longer period, everything is loaded again.
+  const HIST_V = 1; // 1: records with their month (a), so months can be kept
+  async function loadHist(force) {
     if (histLoading) return;
     histLoading = true;
     try {
-      const days = window.KBWidgets ? KBWidgets.need() : 90;
-      const since = Date.now() / 1000 - days * 86400, d = new Date(since * 1000), first = d.getUTCFullYear() * 100 + d.getUTCMonth() + 1, out = [];
-      if (USER) for (const url of ARCH.filter((u) => { const m = /(\d{4})\/(\d{2})$/.exec(u); return m && +m[1] * 100 + +m[2] >= first; })) {
-        const data = await getJson(url);
+      const days = window.KBWidgets ? KBWidgets.need() : 90, now = Date.now();
+      const since = now / 1000 - days * 86400, d = new Date(since * 1000), first = d.getUTCFullYear() * 100 + d.getUTCMonth() + 1;
+      const old = LS.get("kb-hist", null), usable = old && old.v === HIST_V && old.k === histKey() && Array.isArray(old.games);
+      const keep = usable && !force && (old.days || 0) >= days && now - (old.full || 0) < 864e5;
+      const opKey = (src, at, opp) => src + at + "|" + opp, ops = new Map(usable ? old.games.map((g) => [opKey(g.src, g.t, g.opp), g.op]) : []);
+      const inRange = (ym) => +ym.replace("/", "") >= first, done = new Set(keep ? (old.months || []).filter(inRange) : []), months = new Set(done); // complete months
+      let out = keep ? old.games.filter((g) => g.t >= since && (g.src === "li" || done.has(g.a))) : [];
+      const lastMonth = new Date(now - 2 * 864e5).toISOString().slice(0, 7).replace("-", "/"); // a month is complete two days after its end
+      if (USER) for (const url of ARCH) {
+        const m = /(\d{4})\/(\d{2})$/.exec(url);
+        if (!m || !inRange(m[0]) || done.has(m[0])) continue;
+        const data = await getMonth(url);
+        if (m[0] < lastMonth) months.add(m[0]);
         ((data && data.games) || []).forEach((g) => {
           if (!g.white || !g.black || g.rules !== "chess" || g.end_time < since) return;
           const isW = lc(g.white.username) === lc(USER), me = isW ? g.white : g.black, opp = isW ? g.black : g.white;
           if (me.result === "aborted" || opp.result === "aborted") return;
           const res = me.result === "win" ? "w" : DRAWS.includes(me.result) ? "d" : "l";
-          out.push({ src: "cc", t: g.end_time, res, how: res === "w" ? opp.result : me.result, tc: g.time_class, c: isW ? "w" : "b", me: me.rating, oR: opp.rating, opp: opp.username,
-            acc: g.accuracies ? (isW ? g.accuracies.white : g.accuracies.black) : null, op: openingFrom(g.pgn), mv: Math.max(0, ...[...String(g.pgn || "").matchAll(/\b(\d+)\.(?=\s)/g)].map((m) => +m[1])) });
+          out.push({ src: "cc", a: m[0], t: g.end_time, res, how: res === "w" ? opp.result : me.result, tc: g.time_class, c: isW ? "w" : "b", me: me.rating, oR: opp.rating, opp: opp.username,
+            acc: g.accuracies ? (isW ? g.accuracies.white : g.accuracies.black) : null, op: ops.get(opKey("cc", g.end_time, opp.username)) || openingFrom(g.pgn), mv: Math.max(0, ...[...String(g.pgn || "").matchAll(/\b(\d+)\.(?=\s)/g)].map((x) => +x[1])) });
         });
       }
       if (LIU) {
-        const txt = await liGet(`https://lichess.org/api/games/user/${encodeURIComponent(LIU)}?since=${Math.round(since * 1000)}&max=${days > 90 ? 600 : 300}&moves=true&accuracy=true&clocks=false&evals=false&opening=true`, "application/x-ndjson");
+        const from = keep ? Math.max(since, now / 1000 - 14 * 86400) : since;
+        const txt = await liGet(`https://lichess.org/api/games/user/${encodeURIComponent(LIU)}?since=${Math.round(from * 1000)}&max=${days > 90 ? 600 : 300}&moves=true&accuracy=true&clocks=false&evals=false&opening=true`, "application/x-ndjson");
+        const fresh = [];
         String(txt || "").split("\n").filter((l) => l.trim()).forEach((l) => {
           let g; try { g = JSON.parse(l); } catch { return; }
           if (!g || g.variant !== "standard" || ["aborted", "noStart", "created", "started"].includes(g.status)) return;
           const P = g.players || {}, isW = lc(P.white && P.white.user && P.white.user.name) === lc(LIU), me = isW ? P.white : P.black, opp = isW ? P.black : P.white;
           if (!me || !opp) return;
+          const at = Math.round((g.lastMoveAt || g.createdAt) / 1000);
           const res = !g.winner ? "d" : g.winner === (isW ? "white" : "black") ? "w" : "l";
-          out.push({ src: "li", t: Math.round((g.lastMoveAt || g.createdAt) / 1000), res, how: res === "d" ? (g.status === "stalemate" ? "stalemate" : "agreed") : LI_HOW[g.status] || g.status, tc: LI_SPEED[g.speed] || g.speed, c: isW ? "w" : "b", me: me.rating, oR: opp.rating,
+          fresh.push({ src: "li", t: at, res, how: res === "d" ? (g.status === "stalemate" ? "stalemate" : "agreed") : LI_HOW[g.status] || g.status, tc: LI_SPEED[g.speed] || g.speed, c: isW ? "w" : "b", me: me.rating, oR: opp.rating,
             opp: opp.user ? opp.user.name : "AI", acc: me.analysis ? me.analysis.accuracy : null, op: g.opening && g.opening.name ? g.opening.name.split(":")[0] : "", mv: Math.ceil(String(g.moves || "").split(" ").filter(Boolean).length / 2) });
         });
+        const again = new Set(fresh.map((g) => opKey("li", g.t, g.opp))); // a kept game that came again is replaced
+        out = out.filter((g) => g.src !== "li" || !again.has(opKey("li", g.t, g.opp))).concat(fresh);
       }
-      LS.set("kb-hist", { k: histKey(), days, games: out.sort((a, b) => b.t - a.t) });
+      LS.set("kb-hist", { v: HIST_V, k: histKey(), days, full: keep ? old.full : now, months: [...months], games: out.sort((a, b) => b.t - a.t) });
     } catch {} // the widgets keep the last loaded games
     histLoading = false;
+    MONTHS.clear();
   }
   function renderWidgets() {
     const box = $("#widgets");
@@ -265,15 +304,12 @@
       renderWidgets.tried = key;
       loadHist().then(() => current === "home" && renderWidgets());
     };
-    // what is new in 2.0, once, above the overview
+    // one line about what is new, until it is closed
     let nb = $("#mnews");
     if (!nb) { nb = document.createElement("div"); nb.id = "mnews"; box.before(nb); }
-    nb.innerHTML = LS.get("kb-news", "") === "2.0" ? "" : `<section class="card m-news"><div class="m-news-num" aria-hidden="true">2.0</div>
-      <div><small class="muted">${t("New in Rechess")}</small><h2>${t("The overview, like on the computer")}</h2>
-      <ul>${[t("All widgets of the computer dashboard, with their settings."), t("Customise right on the widgets: drag them by their bar, hide them, set them up."), t("Each widget can have its own period, up to a year."), t("On the computer: sync your settings between devices.")].map((x) => `<li>${x}</li>`).join("")}</ul>
-      <button class="btn small primary" data-mnews>${t("Got it")}</button></div></section>`;
-    const nx = nb.querySelector("[data-mnews]"); if (nx) nx.onclick = () => { LS.set("kb-news", "2.0"); nb.innerHTML = ""; };
-    KBWidgets.render(box, { games: histNow(), ratings, loading: histLoading || refreshing, onNeed, toast });
+    nb.innerHTML = LS.get("kb-news", "") === "2.2b" ? "" : `<section class="m-news"><p><b>${t("New")}</b> ${t("Livelier board, quick search at the top, filters for your games, and the analysis board for your latest game.")}</p><button class="icon" data-mnews aria-label="${t("Close")}">${KBIcon("close", 18)}</button></section>`;
+    const nx = nb.querySelector("[data-mnews]"); if (nx) nx.onclick = () => { LS.set("kb-news", "2.2b"); nb.innerHTML = ""; };
+    KBWidgets.render(box, { games: histNow(), ratings, loading: histLoading || refreshing, onNeed, toast, countUp });
     onNeed(KBWidgets.need());
   }
   async function loadGames(reset) {
@@ -288,7 +324,7 @@
     const fresh = [];
     let added = 0, months = 0;
     while (USER && AIDX < ARCH.length && added < 12 && months < 4) {
-      const data = await getJson(ARCH[AIDX++]);
+      const data = await getMonth(ARCH[AIDX++]);
       months++;
       const items = ((data && data.games) || []).map((g) => toItem(g)).filter(Boolean);
       fresh.push(...items); added += items.length;
@@ -302,28 +338,27 @@
   async function refresh(manual) {
     if (!ME() || refreshing) return;
     refreshing = true; refreshErr = "";
+    MONTHS.clear(); // fresh data
     document.body.classList.add("refreshing");
     try {
+      const liAsk = LIU ? liGet(`https://lichess.org/api/user/${encodeURIComponent(LIU)}`) : null; // at the same time as chess.com
+      if (liAsk) liAsk.catch(() => {}); // an error shows below, where the answer is needed
       if (USER) {
         const u = apiUser();
         const [player, stats] = await Promise.all([getJson(`https://api.chess.com/pub/player/${u}`), getJson(`https://api.chess.com/pub/player/${u}/stats`)]);
         if (!player) throw new Error(t("Account “{u}” not found", { u: USER }));
-        const ratings = {};
-        ["rapid", "blitz", "bullet", "daily"].forEach((k) => { const s = stats && stats["chess_" + k]; if (s && s.last) ratings[k] = s.last.rating; });
-        PROFILE = { username: player.username || USER, avatar: player.avatar || "", title: player.title || "", ratings };
+        PROFILE = { username: player.username || USER, avatar: player.avatar || "", title: player.title || "", ratings: ccRatings(stats) };
         LS.set("kb-profile", PROFILE);
       }
-      if (LIU) {
-        const p = await liGet(`https://lichess.org/api/user/${encodeURIComponent(LIU)}`);
+      if (liAsk) {
+        const p = await liAsk;
         if (!p || p.disabled) throw new Error(t("Lichess account “{u}” not found", { u: LIU }));
-        const ratings = {};
-        Object.entries({ rapid: "rapid", blitz: "blitz", bullet: "bullet", classical: "classical", correspondence: "daily" }).forEach(([pk, k]) => { const f = p.perfs && p.perfs[pk]; if (f && f.games && !f.prov) ratings[k] = f.rating; });
-        LIP = { username: p.username || LIU, title: p.title || "", ratings };
+        LIP = { username: p.username || LIU, title: p.title || "", ratings: liRatings(p.perfs) };
         LS.set("kb-liprofile", LIP);
       }
       await loadGames(true);
       lastRefresh = Date.now();
-      loadHist().then(() => current === "home" && renderWidgets());
+      loadHist(manual).then(() => current === "home" && renderWidgets());
       countMe();
       if (manual) toast(t("Up to date"));
     } catch (e) {
@@ -335,15 +370,15 @@
     if (current === "home") renderHome();
     if (current === "games") renderGamesView();
     // optional: analyse the newest game on its own
+    await started; // analyses from the dashboard or the extension count as done
     if (SET.auto && !refreshErr && LIST[0] && !run && current !== "view" && !(await savedIds()).has(LIST[0].id)) startGame(LIST[0]);
   }
-  // Anonymous user counter: once a day, a one-way hash of the name is stored (see Privacy in the docs)
+  // Anonymous user counter: each browser is counted once, by a request that carries no data (see Privacy in the docs)
   function countMe() {
-    const day = new Date().toISOString().slice(0, 10), key = "kb-count";
-    const who = ME().toLowerCase();
-    if (LS.get(key, "") === who + "|" + day || !["wladermisch.github.io", "outpostchess.pages.dev", "rechess.pages.dev"].includes(location.hostname)) return;
-    fetch("https://kibitz-users.ermisch-wlad.workers.dev/hello", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ u: who }) })
-      .then((r) => r.ok && LS.set(key, who + "|" + day)).catch(() => {});
+    if (LS.get("kb-counted", false) || !["wladermisch.github.io", "outpostchess.pages.dev", "rechess.pages.dev"].includes(location.hostname)) return;
+    if (LS.get("kb-count", "")) return void LS.set("kb-counted", true); // counted by the earlier counter
+    fetch("https://kibitz-users.ermisch-wlad.workers.dev/count", { method: "POST" })
+      .then((r) => r.ok && LS.set("kb-counted", true)).catch(() => {});
   }
   function renderChip() {
     const c = $("#chip"), name = ME(); c.hidden = !name;
@@ -369,6 +404,20 @@
   }
   const bindItems = (root) => root.querySelectorAll(".item[data-i]").forEach((b) => (b.onclick = () => startGame(LIST[+b.dataset.i])));
 
+  // the newest game: yours on the home page, another player's on their page
+  function latestCard(box, g, done, label) {
+    box.innerHTML = `<div class="latest-card${done ? " done" : ""}"><small>${label}</small>
+        <div class="l-main"><span class="res ${g.res}">${RES()[g.res]}</span><div><b>${t("vs {opp}", { opp: esc(g.opp) })}</b> <small>(${g.oR || "?"})</small><small class="sub">${esc(g.tc)} · ${ago(g.ts)}</small></div></div>
+        <div class="l-btns"><button class="btn big" data-lboard>${KBIcon("board", 18)}${t("Analysis board")}</button><button class="btn primary big" data-latest>${done ? t("View analysis") : t("Analyse now")}</button></div></div>`;
+    box.querySelector("[data-latest]").onclick = () => startGame(g);
+    box.querySelector("[data-lboard]").onclick = async () => {
+      await TRAINING.load();
+      const c = new Chess(), rec = done ? await dbGet(g.id) : null;
+      try { c.loadPgn(g.pgn); } catch { toast(t("This game could not be opened.")); return; }
+      TRAINING.openBoard(`0${g.color}/${c.history({ verbose: true }).map(uciOf).join("-")}/${FGRCore.packInfo(FGRCore.gameInfo(c.getHeaders(), rec && rec.acc))}`, () => {});
+    };
+  }
+
   // ---------- Home ----------
   async function renderHome() {
     renderChip();
@@ -391,11 +440,7 @@
     const g = LIST[0], box = $("#latest");
     if (!g) { box.innerHTML = refreshing ? `<div class="skel big" role="status" aria-label="${t("Loading your games …")}"></div>` : ""; }
     else {
-      const done = saved.has(g.id);
-      box.innerHTML = `<div class="latest-card${done ? " done" : ""}"><small>${t("Your latest game")}</small>
-        <div class="l-main"><span class="res ${g.res}">${RES()[g.res]}</span><div><b>${t("vs {opp}", { opp: esc(g.opp) })}</b> <small>(${g.oR || "?"})</small><small class="sub">${esc(g.tc)} · ${ago(g.ts)}</small></div></div>
-        <button class="btn primary big" data-latest>${done ? t("View analysis") : t("Analyse now")}</button></div>`;
-      box.querySelector("[data-latest]").onclick = () => startGame(g);
+      latestCard(box, g, saved.has(g.id), t("Your latest game"));
     }
     await TRAINING.load();
     $("#dailyTile").innerHTML = `<h2>${t("Daily puzzle")}</h2>${TRAINING.dailyTile()}`;
@@ -457,9 +502,15 @@
   // the players you looked at last (shared with the desktop dashboard, same key)
   const recentPlayers = () => LS.get("kb-recent-players", []).filter((r) => r && (r.src === "cc" || r.src === "li") && /^[A-Za-z0-9_-]{2,30}$/.test(r.name));
   const addRecent = (src, name) => LS.set("kb-recent-players", [{ src, name }, ...recentPlayers().filter((r) => plKey(r.src, r.name) !== plKey(src, name))].slice(0, 8));
+  // below the search field: the players you looked at (narrowed while you type) and where to look up the name you type
   function renderRecent() {
-    const R = recentPlayers().slice(0, 6), box = $("#pRecent");
-    box.innerHTML = R.length ? `<small>${t("Recently viewed")}</small>${R.map((r) => `<a class="chip-link" href="#/player/${r.src}/${encodeURIComponent(r.name)}">${esc(r.name)}<span>${r.src === "li" ? "Lichess" : "chess.com"}</span></a>`).join("")}` : "";
+    const raw = $("#pName").value.trim(), q = lc(raw), box = $("#pRecent"), site = (s) => (s === "li" ? "Lichess" : "chess.com");
+    const R = recentPlayers().filter((r) => !q || lc(r.name).includes(q)).slice(0, 6);
+    const look = /^[A-Za-z0-9_-]{2,30}$/.test(raw) ? ["cc", "li"].filter((s) => !R.some((r) => r.src === s && lc(r.name) === q)).map((s) => ({ src: s, name: raw, look: 1 })) : [];
+    const row = (r) => `<div class="sug"><a href="#/player/${r.src}/${encodeURIComponent(r.name)}"><span class="sug-av ${r.src}">${r.look ? KBIcon("search", 16) : esc(r.name[0].toUpperCase())}</span><b>${esc(r.name)}</b><small>${r.look ? t("Look up on {site}", { site: site(r.src) }) : site(r.src)}</small></a>${r.look ? "" : `<button type="button" data-forget="${r.src}:${esc(r.name)}" aria-label="${t("Remove from the list")}">${KBIcon("close", 16)}</button>`}</div>`;
+    box.innerHTML = (R.length ? `<small>${t("Looked at recently")}</small>` : "") + R.map(row).join("") + look.map(row).join("");
+    box.querySelectorAll("[data-forget]").forEach((b) => (b.onclick = () => { LS.set("kb-recent-players", recentPlayers().filter((r) => r.src + ":" + r.name !== b.dataset.forget)); renderRecent(); }));
+    box.querySelectorAll("a").forEach((x) => x.addEventListener("click", () => { $("#pName").value = ""; }));
   }
   async function plLoad(first) {
     const p = PL;
@@ -470,9 +521,7 @@
         if (first) {
           const [player, stats, a] = await Promise.all([getJson(`https://api.chess.com/pub/player/${u}`), getJson(`https://api.chess.com/pub/player/${u}/stats`), getJson(`https://api.chess.com/pub/player/${u}/games/archives`)]);
           if (!player) throw new Error(t("Account “{u}” not found", { u: p.name }));
-          const ratings = {};
-          ["rapid", "blitz", "bullet", "daily"].forEach((k) => { const s = stats && stats["chess_" + k]; if (s && s.last) ratings[k] = s.last.rating; });
-          p.profile = { username: player.username || p.name, avatar: player.avatar || "", title: player.title || "", ratings, url: "https://www.chess.com/member/" + (player.username || p.name) };
+          p.profile = { username: player.username || p.name, avatar: player.avatar || "", title: player.title || "", ratings: ccRatings(stats), url: "https://www.chess.com/member/" + (player.username || p.name) };
           p.name = p.profile.username; addRecent(p.src, p.name);
           p.arch = ((a && a.archives) || []).slice().reverse(); p.aidx = 0;
         }
@@ -487,17 +536,12 @@
         if (first) {
           const pr = await liGet(`https://lichess.org/api/user/${encodeURIComponent(p.name)}`);
           if (!pr || pr.disabled) throw new Error(t("Lichess account “{u}” not found", { u: p.name }));
-          const ratings = {};
-          Object.entries({ rapid: "rapid", blitz: "blitz", bullet: "bullet", classical: "classical", correspondence: "daily" }).forEach(([pk, k]) => { const f = pr.perfs && pr.perfs[pk]; if (f && f.games && !f.prov) ratings[k] = f.rating; });
-          p.profile = { username: pr.username || p.name, title: pr.title || "", ratings, url: "https://lichess.org/@/" + (pr.username || p.name) };
+          p.profile = { username: pr.username || p.name, title: pr.title || "", ratings: liRatings(pr.perfs), url: "https://lichess.org/@/" + (pr.username || p.name) };
           p.name = p.profile.username; addRecent(p.src, p.name);
         }
-        const max = 30;
-        const txt = await liGet(`https://lichess.org/api/games/user/${encodeURIComponent(p.name)}?max=${max}${p.until ? "&until=" + p.until : ""}&pgnInJson=true&accuracy=true&clocks=false&evals=false&opening=true`, "application/x-ndjson");
-        const rows = String(txt || "").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
-        p.more = rows.length === max;
-        if (rows.length) p.until = Math.min(...rows.map((g) => g.createdAt)) - 1;
-        p.items.push(...rows.map((g) => liItem(g, p.name)).filter(Boolean));
+        const r = await liPage(p.name, 30, p.until);
+        p.more = r.more; p.until = r.until;
+        p.items.push(...r.rows.map((g) => liItem(g, p.name)).filter(Boolean));
       }
     } catch (e) { p.err = e instanceof TypeError ? t("Could not load games. Check your connection.") : e.message; }
     p.loading = false;
@@ -512,7 +556,7 @@
     const p = PL, P = p.profile || {}, name = P.username || p.name, site = p.src === "li" ? "Lichess" : "chess.com";
     $("#pProfile").innerHTML = `<span class="av big">${P.avatar ? `<img src="${esc(P.avatar)}" alt="">` : esc(name[0].toUpperCase())}</span>
       <div><h1>${P.title ? `<span class="title-badge">${esc(P.title)}</span> ` : ""}${esc(name)} <span class="src-tag">${site}</span></h1>
-      <p class="muted">${P.url ? `<a href="${esc(P.url)}" target="_blank" rel="noopener">${t("Profile on {site}", { site })} ↗</a>` : ""}</p></div>`;
+      <p class="muted">${P.url ? `<a href="${esc(P.url)}" target="_blank" rel="noopener">${t("Profile on {site}", { site })} ${KBIcon("ext", 14)}</a>` : ""}</p></div>`;
     const pi = $("#pProfile img"); if (pi) pi.addEventListener("error", () => pi.remove());
     const names = { rapid: t("Rapid"), blitz: t("Blitz"), bullet: t("Bullet"), daily: t("Daily"), classical: t("Classical") }, rt = P.ratings || {};
     $("#pRatings").innerHTML = Object.keys(names).filter((k) => rt[k]).map((k) => `<div class="rate"><small>${names[k]}</small><b>${rt[k]}</b></div>`).join("");
@@ -523,11 +567,14 @@
       if (acc.length) out.push([t(p.src === "li" ? "Lichess accuracy" : "chess.com accuracy"), f1(acc.reduce((s, g) => s + g.acc, 0) / acc.length), t("Average of {n} games", { n: acc.length })]);
       const opp = L.filter((g) => g.oR); if (opp.length) out.push([t("Avg. opponent"), Math.round(opp.reduce((s, g) => s + g.oR, 0) / opp.length), t("rating of the opponents")]);
     }
+    $("#pFold").hidden = !out.length && !$("#pRatings").innerHTML;
     $("#pStats").innerHTML = out.map(([k, v, s]) => `<div class="stat"><small>${k}</small><b>${v}</b><small>${s}</small></div>`).join("");
     $("#pStatus").textContent = p.err || (p.loading ? t("Loading games of {u} …", { u: name }) : !L.length ? t("No games found.") : "");
+    if (!L.length) $("#pLatest").innerHTML = "";
     if (p.loading && !L.length) { $("#pGames").innerHTML = '<li class="skel"></li>'.repeat(5); $("#pMore").hidden = true; return; }
     const saved = await savedIds();
     if (PL !== p) return;
+    if (L[0]) latestCard($("#pLatest"), L[0], saved.has(L[0].id), t("Latest game of {name}", { name: esc(name) }));
     $("#pGames").innerHTML = L.slice(0, p.shown).map((g, i) => itemHtml(g, i, saved, true)).join(""); // a busy player has hundreds of games a month
     $("#pGames").querySelectorAll(".item[data-i]").forEach((b) => (b.onclick = () => startGame(p.items[+b.dataset.i])));
     $("#pMore").hidden = !(p.more || L.length > p.shown) || p.loading;
@@ -601,11 +648,10 @@
   let MINE = []; // key moments of the saved analyses, own moves only
   const SAVED = new Set(), FAILED = new Set(); // ids analysed on this device / games that could not be analysed in the background
   let bgEngine = null;
-  const bgTodo = () => LIST.filter((g) => g.pgn && !SAVED.has(g.id) && !FAILED.has(g.id) && !gone().has(String(g.id)));
+  const bgTodo = () => { const del = gone(); return LIST.filter((g) => g.pgn && !SAVED.has(g.id) && !FAILED.has(g.id) && !del.has(String(g.id))); };
   // Training analyses more of your games while you train (one engine, kind to the battery)
   const background = {
     pending: () => bgTodo().length,
-    start: async () => {},
     async next(onProgress, isCancelled) {
       const g = bgTodo()[0];
       if (!g) return null;
@@ -623,13 +669,11 @@
     cls: CLS, user: ME, toast, moments: () => MINE,
     engine: () => ({ model: "lite", depth: 12 }), open: (cfg) => openWebEngine(cfg),
     rating: () => { const r = (USER ? PROFILE && PROFILE.ratings : LIP && LIP.ratings) || {}; return r.rapid || r.blitz || r.daily || r.bullet || r.classical || 0; },
-    maia: () => localStorage.getItem("kb-maia") !== "0",
     storage: {
       get: async () => { const db = await DESK; return db ? dreq(db.transaction("kv").objectStore("kv").get("train")) : LS.get("kb-train", null); },
       set: async (v) => { const db = await DESK; if (db) db.transaction("kv", "readwrite").objectStore("kv").put(v, "train"); else LS.set("kb-train", v); },
     },
-    go: (sub) => goTraining(sub),
-    noMistakes: () => `<a class="btn primary" href="#/games">${t("Go to your games")}</a>`,
+    games: histNow, go: (sub) => goTraining(sub),
     background,
   });
   function goTraining(sub) { const h = "#/training/" + sub; if (location.hash === h) renderTraining(sub); else location.hash = h; }
@@ -695,13 +739,31 @@
       if (current === "games") renderGamesView(); else if (current === "home") renderHome();
     }
   }
+  // Filters above your games: result, not analysed, opponent. They work on the games loaded so far.
+  let gRes = "all", gTodo = false, gQ = "";
+  const gHit = (g, saved) => (gRes === "all" || g.res === gRes) && (!gTodo || !saved.has(g.id)) && (!gQ || lc(g.opp).includes(lc(gQ)));
+  function renderFilter(n, all) {
+    const box = $("#gFilt"); box.hidden = !all;
+    if (!box.firstChild || box.dataset.lang !== KB_I18N.current()) {
+      box.dataset.lang = KB_I18N.current();
+      box.innerHTML = `<input type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${t("Search opponent")}" aria-label="${t("Search opponent")}"><div class="gseg" role="group" aria-label="${t("Result")}">${[["all", t("All")], ["w", t("Wins")], ["l", t("Losses")], ["d", t("Draws")]].map(([v, l]) => `<button type="button" data-gres="${v}">${l}</button>`).join("")}<i></i><button type="button" data-gtodo>${t("Not analysed")}</button></div><small class="muted" role="status"></small>`;
+      const inp = box.querySelector("input"); inp.value = gQ; inp.oninput = () => { gQ = inp.value.trim(); shown = 30; renderGamesView(); };
+      box.querySelectorAll("[data-gres]").forEach((b) => (b.onclick = () => { gRes = b.dataset.gres; shown = 30; renderGamesView(); }));
+      box.querySelector("[data-gtodo]").onclick = () => { gTodo = !gTodo; shown = 30; renderGamesView(); };
+    }
+    const on = (b, v) => { b.classList.toggle("on", v); b.setAttribute("aria-pressed", String(v)); };
+    box.querySelectorAll("[data-gres]").forEach((b) => on(b, b.dataset.gres === gRes)); on(box.querySelector("[data-gtodo]"), gTodo);
+    box.querySelector("small").textContent = gRes !== "all" || gTodo || gQ ? (n ? t("{n} of {m} loaded games", { n, m: all }) : t("No matches.")) : "";
+  }
   async function renderGamesView() {
     const saved = await savedIds();
     saved.forEach((id) => SAVED.add(id)); renderBulk();
     $("#gamesStatus").textContent = refreshErr || (LIST.length || refreshing ? (refreshing && !LIST.length ? t("Loading games …") : "") : t("No games found for this account."));
-    $("#games").innerHTML = LIST.slice(0, shown).map((g, i) => itemHtml(g, i, saved)).join("");
+    const hits = LIST.map((g, i) => [g, i]).filter(([g]) => gHit(g, saved));
+    renderFilter(hits.length, LIST.length);
+    $("#games").innerHTML = hits.slice(0, shown).map(([g, i]) => itemHtml(g, i, saved)).join("");
     bindItems($("#games"));
-    $("#moreBtn").hidden = !LIST.length || (shown >= LIST.length && AIDX >= ARCH.length && !LIMORE);
+    $("#moreBtn").hidden = !LIST.length || (shown >= hits.length && AIDX >= ARCH.length && !LIMORE);
     renderSaved();
   }
   async function renderSaved() {
@@ -860,6 +922,7 @@
   matchMedia("(min-width: 1000px) and (orientation: landscape)").addEventListener("change", relayout);
   if (window.visualViewport) window.visualViewport.addEventListener("resize", () => requestAnimationFrame(fitDesk));
   function openRecord(rec) {
+    maiaKnown.clear();
     show("view");
     $("#progress").hidden = true; $("#viewErr").textContent = "";
     const H = rec.headers || {};
@@ -885,7 +948,7 @@
     const { rec, flipped } = V, H = rec.headers || {};
     const side = (c) => {
       const name = c === "w" ? H.White : H.Black, elo = c === "w" ? H.WhiteElo : H.BlackElo, acc = rec.acc[c];
-      return `<span class="sw ${c}"></span><b class="pn">${esc(name || (c === "w" ? t("White") : t("Black")))}</b>${elo ? `<small>(${esc(elo)})</small>` : ""}<span class="pacc" data-c="${c}"><small>${t("Accuracy")}</small> <b>${f1(acc)}</b></span>`;
+      return `<span class="sw ${c}"></span><b class="pn">${esc(name || (c === "w" ? t("White") : t("Black")))}</b>${elo ? `<small>(${esc(elo)})</small>` : ""}<span class="mat" data-m="${c}"></span><span class="pacc" data-c="${c}"><small>${t("Accuracy")}</small> <b>${f1(acc)}</b></span>`;
     };
     $("#pbTop").innerHTML = side(flipped ? "w" : "b");
     $("#pbBot").innerHTML = side(flipped ? "b" : "w");
@@ -895,7 +958,6 @@
     if (!ps.length) return;
     go(ps.find((p) => p > V.ply) || ps[0]);
   }
-  const evalText = (i) => evalOf(V.rec.fens[i], V.rec.pos[i]);
   function evalOf(fen, p) {
     if (!p) return "";
     const stm = fen.split(" ")[1];
@@ -906,9 +968,7 @@
     const v = (s * l.cp) / 100;
     return (v > 0 ? "+" : "") + v.toFixed(1);
   }
-  const sanOf = (fen, uci) => {
-    try { return new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san; } catch { return uci; }
-  };
+  const sanOf = FGRCore.sanOfUci;
   function renderReview() {
     const { rec } = V, H = rec.headers || {};
     $("#review").hidden = false;
@@ -949,17 +1009,14 @@
     $("#strip").innerHTML = st;
     document.querySelectorAll("#review [data-ply]").forEach((b) => (b.onclick = () => { go(+b.dataset.ply); document.body.classList.remove("sheet-open"); }));
   }
-  // accuracy up to the current move (same formula as the core), so the number moves with the game
+  // accuracy up to the current move, so the number moves with the game
   function runAcc(rec) {
     if (rec._run) return rec._run;
-    const run = { w: [], b: [] }, per = { w: [], b: [] }, out = [{ w: null, b: null }];
+    const per = { w: [], b: [] }, out = [{ w: null, b: null }];
     try {
       rec.moves.forEach((m, i) => {
-        const wpB = FGRCore.wpStm(rec.pos, i), wpA = 1 - FGRCore.wpStm(rec.pos, i + 1), d = Math.max(0, (wpB - wpA) * 100);
-        const col = m.color || (i % 2 ? "b" : "w");
-        per[col].push(Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.1112 * Math.pow(d, 0.8)) - 3.1669)));
-        const mean = (arr) => arr.length ? (arr.reduce((x, y) => x + y, 0) / arr.length + arr.length / arr.reduce((s, x) => s + 1 / Math.max(x, 1), 0)) / 2 : null;
-        out.push({ w: mean(per.w), b: mean(per.b) });
+        per[m.color || (i % 2 ? "b" : "w")].push(FGRCore.moveAcc(FGRCore.wpStm(rec.pos, i), 1 - FGRCore.wpStm(rec.pos, i + 1)));
+        out.push({ w: FGRCore.meanAcc(per.w), b: FGRCore.meanAcc(per.b) });
       });
     } catch { return (rec._run = null); }
     return (rec._run = out);
@@ -979,6 +1036,7 @@
   }
   // Maia 3: how likely would a human of this rating have played each move (only if downloaded)
   let maiaSeq = 0;
+  const maiaKnown = new Map(); // of the open game: going back and forth does not run the network again
   const PHONE = matchMedia("(max-width: 759px)");
   PHONE.addEventListener("change", () => { if (V && current === "view" && !V.vr) maiaUpdate(); });
   async function maiaUpdate() {
@@ -996,7 +1054,8 @@
     const self = white ? rate("WhiteElo") : rate("BlackElo"), opp = white ? rate("BlackElo") : rate("WhiteElo");
     box.classList.add("busy");
     try {
-      const r = await KBMaia.predict(fen, self, opp);
+      const key = [fen, self, opp].join("|"), r = maiaKnown.get(key) || (await KBMaia.predict(fen, self, opp));
+      maiaKnown.set(key, r);
       if (mySeq !== maiaSeq) return;
       const pc = (p) => (p < 0.01 ? "<1" : Math.round(p * 100)) + " %";
       const top = r.moves.slice(0, 3), mine = r.moves.find((m) => m.uci === played);
@@ -1011,7 +1070,7 @@
     const from = V.ply;
     V.ply = Math.max(0, Math.min(V.rec.moves.length, p));
     const step = V.ply - from;
-    renderBoard(Math.abs(step) === 1 ? step : 0, anim); renderInfo();
+    renderBoard(Math.abs(step) === 1 ? step : 0, anim); if (step > 0 || step < -1) celebrate(); renderInfo(); if (step > 0 && V.ply === V.rec.moves.length) finishGame(); // also after a jump, not when going one move back
     if (Math.abs(step) === 1) { const m = V.rec.moves[step > 0 ? V.ply - 1 : from - 1]; KBBoard.sound(KBBoard.sndFor(m, /[+#]/.test(m.san))); }
   }
   // ---------- Board (board.js, shared with Training) ----------
@@ -1052,6 +1111,60 @@
     boardOf = rec;
     renderDecor();
     fitDesk(); // cheap, and right after the review appears the first measurement can come too early
+  }
+  // the effect of a special move (brilliant, great ...) on the board, with rising tones on a run of good moves of the side below
+  function celebrate() {
+    const s = view(), mine = s.mv && moverOf(s) === (V.flipped ? "b" : "w");
+    if (s.mv && CLS[s.cls]) BOARD.celebrate(s.mv.to, s.cls, CLS[s.cls].col, { run: mine ? goodRun() : 0, quiet: !mine && s.cls !== "brilliant" });
+  }
+  const moverOf = (s) => (s.fen.split(" ")[1] === "w" ? "b" : "w"); // who made the move that led to this position
+  // How many strong moves in a row the side that has just moved has played. Theory and merely good moves neither count nor end the run.
+  const STRONG = ["best", "excellent", "great", "brilliant"], NEUTRAL = ["book", "good"];
+  function goodRun(list = V.vr ? V.vr.cls.slice(0, V.vr.i) : V.rec.cls.slice(0, V.ply)) {
+    if (!STRONG.includes(list[list.length - 1])) return 0;
+    let n = 0;
+    for (let i = list.length - 1; i >= 0; i -= 2) { if (STRONG.includes(list[i])) n++; else if (!NEUTRAL.includes(list[i])) break; }
+    return n;
+  }
+  // The last move of a game you won: paper over the board and a line about how you played
+  function finishGame() {
+    const { rec } = V, H = rec.headers || {}, c = isMe(H.White) ? "w" : isMe(H.Black) ? "b" : null;
+    if (!c || H.Result !== (c === "w" ? "1-0" : "0-1")) return;
+    BOARD.confetti(); KBBoard.sound("win");
+  }
+  function finishText() {
+    const { rec } = V, H = rec.headers || {}, c = isMe(H.White) ? "w" : isMe(H.Black) ? "b" : null;
+    if (!c || rec.acc[c] == null) return "";
+    let best = 0;
+    rec.cls.forEach((_, i) => { if ((i % 2 ? "b" : "w") === c) best = Math.max(best, goodRun(rec.cls.slice(0, i + 1))); });
+    const won = H.Result === (c === "w" ? "1-0" : "0-1"), v = { a: f1(rec.acc[c]), n: best };
+    return won ? t("Won with {a} accuracy. Longest run: {n} strong moves.", v) : t("{a} accuracy. Longest run: {n} strong moves.", v);
+  }
+  // ---------- Numbers that count to their new value, bars that flash on a big swing ----------
+  function roll(el, text) {
+    const to = parseFloat(text), from = parseFloat(el.textContent), num = /^-?\d+(\.\d+)?$/;
+    cancelAnimationFrame(el._roll);
+    if (KBBoard.calm() || document.hidden || !num.test(text) || !num.test(el.textContent) || to === from) { el.textContent = text; return; }
+    const t0 = performance.now() + KBBoard.untilLanding() * 0.6, dec = (text.split(".")[1] || "").length;
+    const step = (now) => {
+      const k = Math.max(0, Math.min(1, (now - t0) / 380));
+      el.textContent = k < 1 ? (from + (to - from) * (1 - Math.pow(1 - k, 3))).toFixed(dec) : text;
+      if (k < 1) el._roll = requestAnimationFrame(step);
+    };
+    el._roll = requestAnimationFrame(step);
+  }
+  // starts a CSS animation again
+  const replay = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+  // Pieces one side has more than the other, next to the name of the side that won them (like a small tray), and the lead in points
+  function trays(fen) {
+    const n = {}, VAL = { q: 9, r: 5, b: 3, n: 3, p: 1 }, set = KBBoard.prefs().pieces;
+    for (const ch of fen.split(" ")[0]) if (/[a-z]/i.test(ch)) n[ch] = (n[ch] || 0) + 1;
+    let lead = 0; Object.keys(VAL).forEach((k) => (lead += VAL[k] * ((n[k.toUpperCase()] || 0) - (n[k] || 0))));
+    document.querySelectorAll(".pbar .mat").forEach((el) => {
+      const w = el.dataset.m === "w", foe = w ? "b" : "w", pts = w ? lead : -lead;
+      const h = Object.keys(VAL).map((k) => { const d = ((n[k.toUpperCase()] || 0) - (n[k] || 0)) * (w ? 1 : -1); return d > 0 ? `<span>${`<img src="pieces/${set}/${foe}${k.toUpperCase()}.svg" alt="" width="17" height="17">`.repeat(Math.min(d, 8))}</span>` : ""; }).join("") + (pts > 0 ? `<b>+${pts}</b>` : "");
+      if (el._h !== h) { el._h = h; el.innerHTML = h; }
+    });
   }
   // last move, symbol, green arrow and yellow idea arrows of the position on the board
   function renderDecor() {
@@ -1100,7 +1213,7 @@
     else if (d) BOARD.setPosition(vr.fens[i]);
     if (Math.abs(d) === 1) { const m = vr.moves[d > 0 ? i - 1 : i]; KBBoard.sound(KBBoard.sndFor(m, /[+#]/.test(m.san))); }
     if (i === 0) V.vr = null; // back at the game position
-    renderDecor(); renderInfo();
+    renderDecor(); if (d > 0) celebrate(); renderInfo();
   }
   const stepPrev = () => (V.vr ? goVar(V.vr.i - 1) : go(V.ply - 1));
   const stepNext = () => (V.vr ? goVar(V.vr.i + 1) : go(V.ply + 1));
@@ -1123,21 +1236,18 @@
         }
         if (vr.fens[k] !== fen) { k--; continue; } // the line was changed meanwhile: look at this place again
         vr.pos[k] = p;
+        const had = vr.cls[vr.i - 1];
         classifyVar(vr);
-        if (V && V.vr === vr) { renderDecor(); renderInfo(); }
+        if (V && V.vr === vr) { renderDecor(); if (!had) celebrate(); renderInfo(); } // your own move has just got its symbol
       }
     } catch { if (V && V.vr === vr) toast(t("The analysis failed.")); }
     finally { vr.busy = false; }
   }
-  // Same labels as the review; "Book" only where the position is in the opening list
+  // Same labels as the review
   function classifyVar(vr) {
     vr.moves.forEach((m, j) => {
       if (vr.cls[j] || !vr.pos[j] || !vr.pos[j + 1] || !(vr.pos[j].lines || []).length) return;
-      let c = FGRCore.classify([m], [vr.pos[j], vr.pos[j + 1]]).cls[0];
-      const known = window.KBOpenings && KBOpenings.at(vr.fens[j + 1]);
-      if (c === "book" && !known) c = uciOf(m) === vr.pos[j].lines[0].uci ? "best" : "excellent";
-      else if (known && ["best", "excellent"].includes(c)) c = "book";
-      vr.cls[j] = c;
+      vr.cls[j] = FGRCore.classifyMove(m, vr.pos[j], vr.pos[j + 1]);
     });
   }
   function wOf(fen, p) { // white's winning chance 0..1, null while unknown
@@ -1154,9 +1264,13 @@
     $("#evalFill").style.height = (w * 100).toFixed(1) + "%";
     const atBottom = (w >= 0.5) !== V.flipped;
     const et = $("#evalTxt");
-    et.textContent = txt.replace("+", "");
+    roll(et, txt.replace("+", ""));
+    if (V.w != null && Math.abs(w - V.w) > 0.18) [bar, $(".hbar")].forEach((e) => { e.classList.toggle("up", w > V.w); replay(e, "swing"); });
+    V.w = w; trays(s.fen);
     et.className = (atBottom ? "bottom " : "top ") + (w >= 0.5 ? "on-light" : "on-dark");
     // coach
+    const run = c && moverOf(s) === (V.flipped ? "b" : "w") ? goodRun() : 0;
+    const runTag = run >= 3 ? `<span class="run">${KBIcon("flame", 15)}${t("{n} in a row", { n: run })}</span>` : "";
     let html;
     if (!mv) html = `<span class="muted">${t("Starting position. Use the arrows or tap a move.")}</span>`;
     else if (V.vr) {
@@ -1165,7 +1279,7 @@
       const better = c && best && best.uci !== uciOf(mv) && !["book", "best", "brilliant", "great"].includes(c) ? t("Better was {move}", { move: `<b>${esc(sanOf(s.before, best.uci))}</b>`}) : "";
       const sub = idea || better ? `<div class="sub">${[idea && `<span class="idea">${esc(idea)}</span>`, better].filter(Boolean).join(" · ")}</div>` : "";
       const line = vr.moves.map((m, k) => { const p = vr.base + k, num = m.color === "w" ? `${Math.floor(p / 2) + 1}. ` : k === 0 ? `${Math.floor(p / 2) + 1}… ` : ""; return `<button type="button" data-vi="${k + 1}"${k + 1 === vr.i ? ' class="on"' : ""}>${num}${esc(m.san)}</button>`; }).join("");
-      html = `<div><b>${esc(mv.san)}</b>${info ? ` <span class="tag" style="background:${info.col}">${info.name}</span>` : s.pos ? "" : ` <span class="calc">${t("Calculating …")}</span>`}${txt ? ` <span class="pill">${esc(txt.replace("+", ""))}</span>` : ""}</div>${sub}<div class="varline"><span class="vl">${t("Your line")}:</span>${line}<button type="button" class="varback">${t("Back to game")}</button></div>`;
+      html = `<div>${runTag}<b class="san">${esc(mv.san)}</b>${info ? ` <span class="tag" style="background:${info.col}">${info.name}</span>` : s.pos ? "" : ` <span class="calc">${t("Calculating …")}</span>`}${txt ? ` <span class="pill">${esc(txt.replace("+", ""))}</span>` : ""}</div>${sub}<div class="varline"><span class="vl">${t("Your line")}:</span>${line}<button type="button" class="varback">${t("Back to game")}</button></div>`;
     } else {
       const info = c ? CLS[c] : null;
       let sub = "";
@@ -1178,9 +1292,15 @@
       else if (idea || better) sub = `<div class="sub">${[idea && `<span class="idea">${esc(idea)}</span>`, better].filter(Boolean).join(" · ")}</div>`;
       // the result stands at the right of the move line, so the bubble keeps its height at the last move
       const res = ply === rec.moves.length && (rec.headers || {}).Result ? `<span class="res">${esc(rec.headers.Result)}</span>` : "";
-      html = `<div>${res}<b>${esc(mv.san)}</b>${info ? ` <span class="tag" style="background:${info.col}">${info.name}</span>` : ""}${txt ? ` <span class="pill">${esc(txt.replace("+", ""))}</span>` : ""}</div>${sub}`;
+      if (ply === rec.moves.length) { const f = finishText(); if (f) sub = `<div class="sub fin">${f}</div>`; }
+      html = `<div>${res || runTag}<b class="san">${esc(mv.san)}</b>${info ? ` <span class="tag" style="background:${info.col}">${info.name}</span>` : ""}${txt ? ` <span class="pill">${esc(txt.replace("+", ""))}</span>` : ""}</div>${sub}`;
     }
-    $("#bubble").innerHTML = html;
+    const bub = $("#bubble"), key = [ply, V.vr ? V.vr.i : "", c].join();
+    bub.innerHTML = html;
+    if (V.bub !== key) { // a new move, not the same one drawn again
+      V.bub = key; bub.style.setProperty("--land", Math.round(KBBoard.untilLanding()) + "ms"); bub.style.setProperty("--c", c ? CLS[c].col : "transparent");
+      bub.classList.toggle("wow", ["brilliant", "great", "blunder"].includes(c)); replay(bub, "fresh");
+    }
     $("#bubble").querySelectorAll("[data-vi]").forEach((b) => (b.onclick = () => goVar(+b.dataset.vi)));
     const vb = $("#bubble .varback"); if (vb) vb.onclick = leaveVar;
     // like chess.com: the opening reached so far stands above the moves and follows every move
@@ -1194,7 +1314,7 @@
     document.querySelectorAll("#moves .mv, #strip .mv").forEach((b) => b.classList.toggle("on", +b.dataset.ply === ply));
     const hb = $(".hbar"); hb.classList.toggle("flipped", V.flipped);
     $("#hFill").style.width = (w * 100).toFixed(1) + "%";
-    $("#hTxt").textContent = txt.replace("+", "");
+    roll($("#hTxt"), txt.replace("+", ""));
     // text sits on the larger side; dark on the light fill, light on the dark rest
     const fillLeft = !V.flipped, onFill = w >= 0.5, txtLeft = onFill === fillLeft;
     $("#hTxt").className = (txtLeft ? "left " : "right ") + (onFill ? "on-light" : "on-dark");
@@ -1203,7 +1323,7 @@
     const centre = (box, el, x) => { const b = box.getBoundingClientRect(), r = el.getBoundingClientRect(); if (x) box.scrollLeft += r.left - b.left - box.clientWidth / 2 + r.width / 2; else box.scrollTop += r.top - b.top - box.clientHeight / 2 + r.height / 2; };
     if (so) centre(sb, so, true);
     const ra = runAcc(rec);
-    document.querySelectorAll(".pacc[data-c]").forEach((e) => { const v = ra ? ra[ply][e.dataset.c] : rec.acc[e.dataset.c]; e.querySelector("b").textContent = v == null ? "–" : f1(v); });
+    document.querySelectorAll(".pacc[data-c]").forEach((e) => { const v = ra ? ra[ply][e.dataset.c] : rec.acc[e.dataset.c]; const b = e.querySelector("b"), was = parseFloat(b.textContent), now = v == null ? "–" : f1(v); if (now !== b.textContent && was && v != null) { e.classList.toggle("down", v < was); replay(e, "chg"); } roll(b, now); });
     const atStart = !V.vr && ply === 0, atEnd = V.vr ? V.vr.i === V.vr.moves.length : ply === rec.moves.length;
     $("#aPrev").disabled = atStart; $("#aNext").disabled = atEnd;
     const on = $("#moves .mv.on"), box = $("#moves");
@@ -1223,8 +1343,9 @@
     $("#acctName").textContent = [USER && "chess.com: " + USER, LIU && "Lichess: " + LIU].filter(Boolean).join(" · ");
     $("#sChess").value = USER; $("#sLichess").value = LIU; $("#acctErr").textContent = "";
     $("#sAuto").checked = !!SET.auto;
+    $("#sCalm").checked = !!KBBoard.prefs().calm; $("#calmSys").hidden = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     KBBoard.settings($("#boardPrefs"), toast);
-    const n = (await dbAll()).length;
+    const n = (await dbIds()).length;
     KBEngines.box("maia", $("#sMaia"), { t, toast: (m) => toast(m) });
     $("#sMaiaOn").checked = localStorage.getItem("kb-maia") !== "0";
     $("#dataInfo").textContent = t(n === 1 ? "{n} saved analysis on this device." : "{n} saved analyses on this device.", { n });
@@ -1234,6 +1355,85 @@
   function setTab(name) {
     document.querySelectorAll("#v-settings [data-st]").forEach((c) => (c.hidden = c.dataset.st !== name));
     document.querySelectorAll("#setTabs button").forEach((b) => { const on = b.dataset.settab === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+  }
+
+  // ---------- Quick search: pages, settings, your games and other players in one field ----------
+  const FIND_SET = [["general", ["Interface language", "Reduce animations", "Check for updates", "Show the tour again"]], ["board", ["Board", "Pieces", "Sound", "Celebrate good moves"]],
+    ["analysis", ["Analysis depth", "Speed", "Analyse my latest game when I open Rechess"]], ["account", ["chess.com account", "Lichess account", "Data on this device"]]];
+  const SET_NAMES = { general: "General", board: "Board & sound", analysis: "Analysis", account: "Account & data" };
+  function pointAt(tab, label) {
+    setTab(tab);
+    const el = [...document.querySelectorAll(`#v-settings [data-st="${tab}"] :is(b, h2, h3, label, .btn)`)].find((e) => e.textContent.trim().startsWith(label)); if (!el) return;
+    const box = tab === "board" ? el : el.closest(".card") || el;
+    box.scrollIntoView({ block: "center", behavior: KBBoard.calm() ? "auto" : "smooth" }); replay(box, "found");
+  }
+  function findAll(raw) {
+    const q = lc(raw.trim()), hit = (s) => !q || lc(s).split(/[\s,(]+/).some((w) => w.startsWith(q)) || (q.length > 2 && lc(s).includes(q));
+    const out = [], add = (group, icon, label, run, note = "") => out.push({ group, icon, label, run, note });
+    const go = (h) => () => { if (location.hash === h) route(); else location.hash = h; };
+    [["home", "Overview", "#/"], ["list", "Games", "#/games"], ["target", "Training", "#/training"], ["gear", "Settings", "#/settings"], ["daily", "Daily puzzle", "#/training/daily"], ["coach", "Coach", "#/training/coach"], ["board", "Analysis board", "#/training/board"], ["target", "Weaknesses", "#/training/weaknesses"], ["book", "Openings", "#/training/openings"], ["flag", "Endgames", "#/training/endgames"]]
+      .forEach(([i, l, h]) => hit(t(l)) && add(t("Pages"), i, t(l), go(h)));
+    if (q) {
+      FIND_SET.forEach(([tab, L]) => L.map((k) => t(k)).filter(hit).forEach((l) => add(t("Settings"), "gear", l, () => { go("#/settings")(); setTimeout(() => pointAt(tab, l), 300); }, t(SET_NAMES[tab]))));
+      LIST.filter((g) => lc(g.opp).includes(q)).slice(0, 5).forEach((g) => add(t("Games"), "swords", t("vs {opp}", { opp: g.opp }), () => startGame(g), RES()[g.res] + " · " + ago(g.ts)));
+    }
+    const pl = (s, n) => go(`#/player/${s}/${encodeURIComponent(n)}`), site = (s) => (s === "li" ? "Lichess" : "chess.com"), name = raw.trim().replace(/^@/, "");
+    recentPlayers().filter((r) => !q || lc(r.name).includes(q)).slice(0, q ? 4 : 3).forEach((r) => add(t("Players"), "user", r.name, pl(r.src, r.name), site(r.src)));
+    if (/^[A-Za-z0-9_-]{2,30}$/.test(name)) ["cc", "li"].forEach((s) => add(t("Players"), "search", name, pl(s, name), t("Look up on {site}", { site: site(s) })));
+    return out;
+  }
+  function openFind() {
+    let D = $("#find"), list = [];
+    if (!D) { D = document.createElement("dialog"); D.id = "find"; document.body.append(D); D.addEventListener("click", (e) => { if (e.target === D) D.close(); }); }
+    D.setAttribute("aria-label", t("Find anything"));
+    D.innerHTML = `<div class="find-in">${KBIcon("search", 20)}<input type="search" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${t("Page, setting, game or player")}" aria-label="${t("Find anything")}"><button type="button" class="btn small">${t("Close")}</button></div><div id="findL"></div>`;
+    const I = D.querySelector("input"), run = (i) => { const x = list[i]; if (x) { D.close(); x.run(); } };
+    const draw = () => {
+      let g = ""; list = findAll(I.value);
+      D.querySelector("#findL").innerHTML = list.map((x, i) => `${x.group !== g ? `<p>${esc((g = x.group))}</p>` : ""}<button type="button" data-i="${i}">${KBIcon(x.icon, 19)}<b>${esc(x.label)}</b>${x.note ? `<small>${esc(x.note)}</small>` : ""}</button>`).join("") || `<p>${t("Nothing found.")}</p>`;
+    };
+    I.oninput = draw; I.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); run(0); } };
+    D.querySelector(".btn").onclick = () => D.close();
+    D.querySelector("#findL").onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) run(+b.dataset.i); };
+    draw(); D.showModal(); I.focus();
+  }
+
+  // ---------- New versions of the app ----------
+  // sw.js keeps the app on the device. An installed app can stay open for weeks, so it asks for a new version whenever it comes
+  // back to the front. The new files need a reload: at once when nothing is going on, otherwise with a tap on the line at the top.
+  let SW = null, swNew = false, swAsked = 0, hadSw = false;
+  const idle = () => TABS.includes(current) && !run && !bulk && !TRAINING.isOpen() && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "") && !document.querySelector("dialog[open], .w-list.editing");
+  function newVersion() {
+    if (swNew) return; swNew = true;
+    const n = document.createElement("button"); n.type = "button"; n.className = "newver"; n.innerHTML = `${KBIcon("refresh", 18)}<b>${t("New version ready")}</b><span>${t("Reload")}</span>`;
+    n.onclick = () => location.reload(); document.body.append(n);
+  }
+  function watchSw(reg) {
+    SW = reg; swAsked = Date.now();
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return;
+      if (swNew) { if (idle()) location.reload(); return; }
+      if (Date.now() - swAsked > 6e5) { swAsked = Date.now(); reg.update().catch(() => {}); }
+    });
+  }
+  async function checkUpdate() {
+    const b = $("#updCheck"); if (b.dataset.busy) return; b.dataset.busy = "1";
+    const set = (cls, icon, text) => { b.className = "btn primary upd-check " + cls; b.innerHTML = KBIcon(icon, 18) + `<span>${text}</span>`; }, pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    if (swNew) { location.reload(); return; }
+    set("busy", "refresh", t("Checking …"));
+    try {
+      if (!SW) throw 0;
+      const [reg] = await Promise.all([SW.update(), pause(700)]);
+      const w = (reg || SW).installing || SW.installing || SW.waiting;
+      if (w || swNew) { // the new files are being fetched; the reload follows when they are complete
+        set("busy", "refresh", t("Loading the new version …"));
+        for (let i = 0; i < 120 && !swNew && (!w || w.state !== "redundant"); i++) await pause(500);
+        if (swNew) { location.reload(); return; }
+        throw 0;
+      }
+      set("ok", "check", t("Up to date")); await pause(3500);
+    } catch { toast(t("Could not check for updates. Try again when you are online.")); }
+    set("", "refresh", t("Check for updates")); delete b.dataset.busy;
   }
 
   // ---------- Rechess extension bridge (desktop browsers with the extension installed) ----------
@@ -1288,15 +1488,15 @@
   async function deskPull() {
     const db = await DESK; if (!db) return false;
     const s = db.transaction("kv").objectStore("kv");
-    const games = (await dreq(s.get("games"))) || {}, local = await dbAll(), have = new Set([...local.map((r) => r.id), ...gone()]);
+    const games = (await dreq(s.get("games"))) || {}, local = await dbIds(), have = new Set([...local, ...gone()]);
     let pulled = false;
     for (const id of Object.keys(games)) {
       if (have.has(id)) continue;
       const rv = await dreq(db.transaction("kv").objectStore("kv").get("rv:" + id));
       if (rv && rv.fens) { await dbPut(fromExt(games[id], rv)); pulled = true; }
     }
-    const missing = local.filter((r) => numericId(r.id) && !games[r.id]);
-    if (missing.length) await deskPush(missing);
+    const missing = local.filter((id) => numericId(id) && !games[id]);
+    if (missing.length) await deskPush(await dbGetAll(missing));
     return pulled;
   }
   function renderExtNote() {
@@ -1307,7 +1507,7 @@
   async function syncExt() {
     EXT = document.documentElement.dataset.kibitzExt || null;
     if (!EXT) return;
-    const local = await dbAll(), have = new Set([...local.map((r) => r.id), ...gone()]);
+    const local = await dbIds(), have = new Set([...local, ...gone()]);
     const p = await ask("pull", { have: [...have] });
     if (!p || !p.ok) return;
     if (!USER && p.username) { USER = p.username; LS.set("kb-user", USER); }
@@ -1317,7 +1517,7 @@
       await dbPut(fromExt(p.games[id], rv)); pulled++;
     }
     const games = {}, reviews = {};
-    local.forEach((r) => { if (numericId(r.id) && !p.games[r.id]) { games[r.id] = toExt(r); reviews[r.id] = packRec(r); } });
+    (await dbGetAll(local.filter((id) => numericId(id) && !p.games[id]))).forEach((r) => { games[r.id] = toExt(r); reviews[r.id] = packRec(r); });
     if (Object.keys(games).length) await ask("push", { games, reviews });
     if (pulled) { if (current === "home") renderHome(); if (current === "games") renderGamesView(); }
     renderExtNote();
@@ -1367,6 +1567,11 @@
     });
     acctField("#sChess", "cc"); acctField("#sLichess", "li");
     $("#refreshBtn").onclick = () => refresh(true);
+    $("#pName").addEventListener("input", renderRecent);
+    $("#findBtn").onclick = openFind;
+    $("#sCalm").onchange = (e) => { KBBoard.setPrefs({ calm: e.target.checked }); toast(t("Saved")); };
+    window.addEventListener("kb-prefs", () => { $("#sCalm").checked = !!KBBoard.prefs().calm; });
+    $("#updCheck").onclick = checkUpdate;
     $("#pSearch").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (window.KBTTT && KBTTT.USER.test($("#pName").value)) { // a Take Take Take profile: the player's Lichess account
@@ -1424,6 +1629,12 @@
       go(Math.round(((e.clientX - r.left) / r.width) * V.rec.moves.length));
     });
     $("#cPlay").onclick = () => togglePlay();
+    // the game on the analysis board, to try out other moves; closing it leads back to this review
+    const onBoard = async () => {
+      stopPlay(); document.body.classList.remove("sheet-open"); await TRAINING.load();
+      TRAINING.openBoard(`${V.ply}${V.flipped ? "b" : "w"}/${V.rec.moves.map((m) => m.from + m.to + (m.promotion || "")).join("-")}/${FGRCore.packInfo(FGRCore.gameInfo(V.rec.headers || {}, V.rec.acc))}`, () => {});
+    };
+    ["#cBoard", "#sBoard"].forEach((id) => { const b = $(id); if (b) b.onclick = onBoard; });
     if ($("#cKey")) $("#cKey").onclick = () => { stopPlay(); nextKey(); };
     // options sheet on phones: play, start, end (the sheet closes so the board can be seen)
     const sheetDo = (f) => () => { document.body.classList.remove("sheet-open"); f(); };
@@ -1525,15 +1736,22 @@
   }
 
   KB_I18N.ready.then(() => {
-    // i18n.js runs before the locale files are loaded, so the saved language has to be applied here
-    KB_I18N.setLang(localStorage.getItem("kb-lang") || (KB_I18N.browserLang ? KB_I18N.browserLang() : "en")); // the browser language until the user picks one
     KB_I18N.applyDom();
     bind();
     renderChip();
-    deskPull().catch(() => {}).then(() => syncExt()).finally(() => {
-      route(); handleLaunch();
-      if (ME()) refresh();
-    });
+    const shared = () => deskPull().catch(() => {}).then((pulled) => syncExt().then(() => pulled));
+    // The page shows right away; analyses from the dashboard and the extension join in when they are there. Only what may
+    // depend on them waits: a saved game, a game handed over in the address, and the first start (the name may come along).
+    const wait = !ME() || wantDash() || /^#\/game\//.test(location.hash) || ["text", "url", "title"].some((k) => new URLSearchParams(location.search).has(k));
+    if (wait) shared().catch(() => {}).then(() => { route(); handleLaunch(); if (ME()) refresh(); });
+    else {
+      started = shared().then((pulled) => {
+        if (!pulled) return;
+        if (current === "home") renderHome(); else if (current === "games") renderGamesView();
+        else if (current === "training" && !TRAINING.isOpen()) renderTraining(location.hash.split("/")[2]);
+      }).catch(() => {});
+      route(); handleLaunch(); refresh();
+    }
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) return;
       syncExt();
@@ -1541,5 +1759,11 @@
     });
   });
 
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  // a little later: the offline copy (with the engine, 1.2 MB) must not compete with the first page load
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    const reg = () => setTimeout(() => navigator.serviceWorker.register("sw.js").then(watchSw).catch(() => {}), 2000);
+    hadSw = !!navigator.serviceWorker.controller; // the very first copy is no new version
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadSw) newVersion(); hadSw = true; });
+    if (document.readyState === "complete") reg(); else window.addEventListener("load", reg, { once: true });
+  }
 })();

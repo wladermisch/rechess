@@ -3882,5 +3882,17 @@ zd5ejg|E98|King's Indian Defense: Orthodox Variation, Classical System, Neo-Clas
     return best;
   }
   const at = (fen) => { if (!index) build(); return index.get(hash(key(fen))) || null; };
-  return { find, at };
+  // Opening family of a game ("Sicilian Defense") from its first moves, given as PGN or as a list of moves; "" if unknown
+  function family(pgn, list) {
+    if (!pgn && !list) return "";
+    try {
+      const body = list || pgn.replace(/^\[.*\]\s*$/gm, "").replace(/\{[^}]*\}/g, " ").replace(/\([^)]*\)/g, " ");
+      const sans = body.split(/\s+/).filter((w) => w && !/^\d+\.+$/.test(w) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(w)).slice(0, 30);
+      const c = new window.__Chess(), fens = [c.fen()];
+      for (const s of sans) { if (!c.move(s)) break; fens.push(c.fen()); }
+      const o = find(fens);
+      return o ? o.name.split(":")[0] : "";
+    } catch { return ""; }
+  }
+  return { find, at, family };
 })();

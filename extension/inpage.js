@@ -17,7 +17,6 @@
     miss: cls("Miss", window.FGRCore.ICON.miss, "#ff7769"),
     blunder: cls("Blunder", "??", "#fa412d"),
   };
-  const ORDER = ["brilliant", "great", "best", "excellent", "good", "tricky", "book", "inaccuracy", "mistake", "miss", "blunder"];
 
   const S = { active: false, moves: [], fens: [], headers: {}, pos: [], cls: [], acc: {}, cur: -1, token: 0, run: 0, depth: 14, status: "" };
   let ui = null; // { host, shadow, overlay, ... }
@@ -32,18 +31,15 @@
     if (!r || !r.ok) throw new Error((r && r.error) || t("Network error"));
     return r.data;
   }
-  const { effCp, wp, cacheGet, cachePut, cacheTrim, needDepth } = FGRCore;
+  const { effCp, wp, cacheGet, cachePut, cacheTrim, needDepth, sanOfUci: sanOf } = FGRCore;
+  const uciOf = (m) => m.from + m.to + (m.promotion || "");
   const stm = (fen) => fen.split(" ")[1];
-  function wpStm(i) {
-    const p = S.pos[i];
-    if (p.terminal) return p.mate ? 0 : 0.5;
-    return wp(effCp(p.lines[0]));
-  }
-  const hasEval = (i) => S.pos[i] && (S.pos[i].terminal || S.pos[i].lines.length);
-  const wpWhite = (i) => (stm(S.fens[i]) === "w" ? wpStm(i) : 1 - wpStm(i));
-  // the same for any position (also those of your own line)
+  // for any position (also those of your own line)
   const posHas = (p) => !!p && (p.terminal || (p.lines && p.lines.length > 0));
   const posWhite = (p) => { const x = p.terminal ? (p.mate ? 0 : 0.5) : wp(effCp(p.lines[0])); return stm(p.fen) === "w" ? x : 1 - x; };
+  // for a ply of the game
+  const hasEval = (i) => posHas(S.pos[i]);
+  const wpWhite = (i) => posWhite(S.pos[i]);
   const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 
   // chess.com's compact move list: two characters per move (from, to), promotions use codes above 63
@@ -76,6 +72,20 @@
       document.dispatchEvent(new CustomEvent("fgr-get-pgn"));
     });
   }
+  // The PGN from chess.com's game data, or null. strict: only a finished game of standard chess with all its moves. (Its ECO code is often not the one of the archive, so it is left out.)
+  const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  function pgnFromGame(g, strict) {
+    if (!g || !g.moveList || g.initialSetup) return null;
+    const h = g.pgnHeaders || {}, res = h.Result || "*";
+    if (strict && !(g.isFinished && res !== "*" && g.type === "chess" && (!h.FEN || h.FEN === START_FEN) && g.moveList.length === g.plyCount * 2)) return null;
+    try {
+      const tags = ["Event", "Site", "Date", "White", "Black", "Result", "WhiteElo", "BlackElo", "TimeControl", "Termination"]
+        .filter((k) => h[k] !== undefined).map((k) => `[${k} "${String(h[k]).replace(/"/g, "'")}"]`).join("\n");
+      let body = "";
+      decodeMoveList(g.moveList).forEach((m, i) => { body += (i % 2 ? "" : (i / 2 + 1) + ". ") + m + " "; });
+      return tags + "\n\n" + body + res;
+    } catch { return null; }
+  }
   async function loadPgn(id, kind) {
     // games against the coach or a bot: not in the public data (the same number is a different live game there)
     if (kind === "coach" || kind === "computer") {
@@ -99,6 +109,9 @@
     }
     if (!info) throw new Error(t("Game not found"));
     const h = (info.game && info.game.pgnHeaders) || {};
+    // a finished standard game: this first answer already holds every move, no need to search the archives
+    const direct = pgnFromGame(info.game, true);
+    if (direct) return direct;
     const names = [h.White, h.Black].filter(Boolean);
     const [y, m] = String(h.Date || "").split(".");
     const months = [];
@@ -115,19 +128,9 @@
         if (g && g.pgn) return g.pgn;
       } catch {}
     }
-    // Archive lags behind for a just-finished game: rebuild the PGN from the game data itself
-    const g = info.game || {};
-    if (g.moveList && !g.initialSetup) {
-      try {
-        const san = decodeMoveList(g.moveList);
-        const res = h.Result || "*";
-        const tags = ["Event", "Site", "Date", "White", "Black", "Result", "WhiteElo", "BlackElo", "TimeControl", "Termination"]
-          .filter((k) => h[k] !== undefined).map((k) => `[${k} "${String(h[k]).replace(/"/g, "'")}"]`).join("\n");
-        let body = "";
-        san.forEach((m, i) => { body += (i % 2 ? "" : (i / 2 + 1) + ". ") + m + " "; });
-        return tags + "\n\n" + body + res;
-      } catch {}
-    }
+    // not in the archive (yet): whatever the game data itself gives
+    const last = pgnFromGame(info.game, false);
+    if (last) return last;
     throw new Error(t("PGN not found in the archive"));
   }
 
@@ -149,20 +152,18 @@
   // Leistungsstufen: Anzahl paralleler Engines (jede analysiert andere Stellungen)
   const CORES = navigator.hardwareConcurrency || 4;
   const PRESETS = {
-    eco: { name: "Sparsam", workers: () => 2 },
-    balanced: { name: "Ausgewogen", workers: () => Math.max(2, Math.ceil(CORES / 2)) },
-    max: { name: "Maximal", workers: () => Math.max(2, CORES - 1) },
+    eco: 2,
+    balanced: Math.max(2, Math.ceil(CORES / 2)),
+    max: Math.max(2, CORES - 1),
   };
   // Einstellungen (vom Dashboard geteilt, in chrome.storage.local)
-  const SET = { depth: 14, preset: "balanced", model: "lite", quick: true, quickDepth: 8, decisive: 1500, maia: true, hideEngineRow: true };
+  const SET = { depth: 14, preset: "balanced", model: "lite", quick: true, quickDepth: 8, decisive: 1500, maia: true };
   const getPreset = () => (PRESETS[SET.preset] ? SET.preset : "balanced");
   async function loadSettings() {
-    const r = await chrome.storage.local.get("settings");
-    Object.assign(SET, r.settings || {});
+    const r = await chrome.storage.local.get(["settings", "panelMin"]);
+    Object.assign(SET, r.settings || {}); S.min = !!r.panelMin;
     S.depth = SET.depth;
   }
-  // chess.com's engine switch: on the game page, and (only while Rechess is open) on the analysis page
-  const ENGINE_ROW = ".evaluation-settings-component,body.fgr-open .engine-lines-with-options-component{display:none!important}";
   // writes only what was changed here, everything else (widgets, accounts …) may have changed in the dashboard meanwhile
   async function saveSettings(change) {
     Object.assign(SET, change);
@@ -172,12 +173,9 @@
   // switches in the dashboard take effect right away
   chrome.storage.onChanged.addListener((ch) => {
     if (!ch.settings || !ch.settings.newValue) return;
-    const n = ch.settings.newValue;
-    Object.assign(SET, n);
-    const st = document.getElementById("fgr-style");
-    if (st) st.textContent = st.textContent.replace(ENGINE_ROW, "") + (SET.hideEngineRow !== false ? ENGINE_ROW : "");
+    Object.assign(SET, ch.settings.newValue);
     if (SET.maia === false && MAIA.port) { try { MAIA.port.disconnect(); } catch {} MAIA.port = null; MAIA.ok = null; } // frees the Maia worker
-    if (ui) maiaUpdate();
+    if (ui) { ui.host.classList.toggle("calm", !!SET.calm); maiaUpdate(); }
   });
 
   // Maia 3 (optional download, runs in the offscreen document): how likely would a human of this rating play each move
@@ -222,7 +220,13 @@
     } catch { if (my === MAIA.seq && ui) box.hidden = true; }
   }
 
-  const openEngine = () => FGRCore.openEngine({ workers: PRESETS[getPreset()].workers(), model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
+  const openEngine = (workers = PRESETS[getPreset()]) => FGRCore.openEngine({ workers, model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
+
+  // Started while the game is still loading, so both waits overlap. runAnalysis takes it over; dropWarm closes an unused one.
+  let warm = null;
+  function dropWarm() { if (warm) { warm.then((e) => e.close()).catch(() => {}); warm = null; } }
+  function warmEngine() { dropWarm(); warm = openEngine(); warm.catch(() => {}); } // an error shows when the engine is needed
+  function takeEngine() { const w = warm; warm = null; return w || openEngine(); }
 
   // Positions-Cache (über Partien hinweg; Eröffnungsstellungen wiederholen sich)
   const CACHE_KEY = "fgr-poscache";
@@ -247,7 +251,7 @@
     let done = total - todo.length;
     S.status = todo.length ? t("Starting engine …") : ""; S.progress = done / total; render();
     if (todo.length) {
-      const eng = await openEngine();
+      const eng = await takeEngine();
       if (token !== S.token) return eng.close(); // closed or restarted while the engine was starting
       engine = eng;
       const pos = S.pos;
@@ -265,7 +269,7 @@
       }));
       if (token !== S.token) return;
       saveCache(cache);
-    }
+    } else dropWarm(); // everything was known already
     if (token !== S.token) return;
     if (engine) engine.close();
     engine = null;
@@ -275,11 +279,6 @@
     saveGame();
   }
 
-  function counts() {
-    const cnt = { w: {}, b: {} };
-    S.moves.forEach((m, i) => (cnt[m.color][S.cls[i]] = (cnt[m.color][S.cls[i]] || 0) + 1));
-    return cnt;
-  }
   // Abgeschlossene Analyse fürs Dashboard merken
   async function saveGame() {
     if (!S.gameId) return;
@@ -287,7 +286,7 @@
     const rec = {
       id: S.gameId, kind: S.gameKind || "live", white: H.White, black: H.Black, result: H.Result, date: H.Date,
       tc: H.TimeControl, event: H.Event, eco: H.ECO, ecoUrl: H.ECOUrl, whiteElo: H.WhiteElo, blackElo: H.BlackElo,
-      termination: H.Termination, plies: S.moves.length, acc: S.acc, cnt: counts(), depth: S.depth, preset: getPreset(),
+      termination: H.Termination, plies: S.moves.length, acc: S.acc, cnt: FGRCore.counts(S.moves, S.cls), depth: S.depth, preset: getPreset(),
       model: SET.model, ts: Date.now(), graph: S.pos.map((_, i) => Math.round(wpWhite(i) * 100)),
       moments: FGRCore.moments(S.moves, S.pos, S.cls), phase: FGRCore.phases(S.moves, S.fens),
     };
@@ -312,7 +311,23 @@
     fen.split(" ")[0].split("/").forEach((row, i) => { let f = 1; for (const ch of row) { if (/\d/.test(ch)) { f += +ch; continue; } want.push((ch === ch.toUpperCase() ? "w" : "b") + ch.toLowerCase() + f + (8 - i)); f++; } });
     return have.length === want.length && want.every((x) => have.includes(x));
   }
+  // chess.com's focus view (key Z) shows only the board: no move list, another side column
+  const focusBar = () => document.querySelector("#board-layout-sidebar .focus-mode-sidebar-component");
+  const inFocus = () => !!focusBar() && !moveNodes().length;
+  function askBoard(ask, answer) { // answered right away by detect-main.js
+    let v = null; const on = (e) => { v = e.detail; };
+    document.addEventListener(answer, on); document.dispatchEvent(new CustomEvent(ask)); document.removeEventListener(answer, on);
+    return v;
+  }
   function readPly() {
+    if (inFocus()) {
+      const hf = readLine();
+      if (hf && S.fens.length) {
+        if (hf.length === 1 && samePos(hf[0], S.fens[0])) return 0;
+        return hf.length <= S.moves.length && hf.every((f, k) => samePos(f, S.fens[k + 1])) ? hf.length : OFF;
+      }
+      return Math.max(0, S.cur);
+    }
     // own variation: the selected move is not part of the main line (the ?move= in the URL stays as it was)
     const sel = document.querySelector(".node .selected, .node.selected");
     if (sel && !sel.closest(".main-line-ply") && !sel.classList.contains("main-line-ply")) return OFF;
@@ -330,6 +345,7 @@
   };
   // Zum Anfang: nativer Knopf (egal welche Beschriftung), sonst ersten Zug anklicken + Pfeil links
   function goStart() {
+    if (inFocus()) return jump(0);
     // only the arrow buttons below the move list: "start" or "new" elsewhere on the page could begin a game
     const btns = [...document.querySelectorAll(".game-buttons-container-component button[aria-label], .game-controls-view-component button[aria-label]")];
     const first = btns.find((b) => /first|^erst|anfang/i.test(b.getAttribute("aria-label")));
@@ -346,10 +362,44 @@
     ply = Math.max(0, Math.min(S.moves.length, ply));
     const cur = readPly();
     if (ply === cur) return;
+    if (inFocus()) { document.dispatchEvent(new CustomEvent("fgr-go", { detail: JSON.stringify({ ply, from: cur }) })); return; }
     const nodes = moveNodes();
     if (ply === 0) { goStart(); return; }
     const n = nodes[ply - 1];
     if (n) (n.querySelector(".node-highlight-content") || n).click();
+  }
+
+  // ---------- What the panel offers for the move on the board ----------
+  // the better move where the game went wrong (a UCI move), "" where there is nothing to say
+  const FINE = ["best", "brilliant", "great", "book"];
+  function missed(ply) {
+    const m = S.moves[ply - 1], c = S.cls[ply - 1], b = S.pos[ply - 1] && S.pos[ply - 1].lines[0];
+    return m && c && b && !FINE.includes(c) && b.uci !== uciOf(m) ? b.uci : "";
+  }
+  // what a move does, in one short sentence ("Attacks the knight on f6, which is unprotected.")
+  function why(fen, uci) {
+    const n = FGRCore.ideas(fen, uci).note;
+    return n ? t(n.key, n.vars ? { piece: t("the " + n.vars.piece), sq: n.vars.sq } : undefined) : "";
+  }
+  const KEY_CLS = ["brilliant", "great", "tricky", "mistake", "miss", "blunder"];
+  const keyPlies = () => S.cls.map((c, i) => (KEY_CLS.includes(c) ? i + 1 : 0)).filter(Boolean);
+  function nextOf(plies) { if (plies.length) jump(plies.find((p) => p > S.cur) || plies[0]); }
+  const me = () => (document.documentElement.dataset.fgrUser || SET.username || "").toLowerCase();
+  // your own mistake: it can be practised in the training
+  function canTrain() {
+    const m = S.moves[S.cur - 1], H = S.headers;
+    return !!m && !!S.gameId && ["mistake", "miss", "blunder"].includes(S.cls[S.cur - 1]) && !!me() && String(m.color === "w" ? H.White : H.Black).toLowerCase() === me();
+  }
+  const openDash = (hash) => bg({ type: "open-dashboard", hash });
+  function openOnBoard() {
+    const own = S.cur === OFF && S.var, moves = own ? [...S.moves.slice(0, S.var.base), ...S.var.moves] : S.moves;
+    openDash(`training/board/${own ? moves.length : Math.max(0, S.cur)}${isFlipped() ? "b" : "w"}/${moves.map(uciOf).join("-")}/${FGRCore.packInfo(FGRCore.gameInfo(S.headers, S.acc))}`);
+  }
+  function onKey(e) {
+    if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || !S.cls.length || !S.active) return;
+    const el = e.composedPath()[0];
+    if (el && (el.isContentEditable || /^(input|textarea|select)$/i.test(el.tagName || ""))) return;
+    e.preventDefault(); nextOf(keyPlies());
   }
 
   // ---------- UI: Karte in der nativen Seitenleiste (Zugliste & Navigation bleiben original) ----------
@@ -359,10 +409,10 @@
   * { box-sizing: border-box; }
   .wrap { background:#262421; border-top:1px solid #3a3835; padding:10px 14px 12px; font-size:14px; display:flex; flex-direction:column; gap:10px; }
   .head { display:flex; align-items:center; gap:8px; } .head b { font-size:15px; flex:1; display:flex; gap:8px; align-items:center; }
-  .ib { background:none; border:0; color:#9a9895; font-size:16px; cursor:pointer; width:28px; height:28px; border-radius:6px; } .ib:hover { color:#fff; background:#3a3835; }
+  .ib { display:inline-grid; place-items:center; padding:0; background:none; border:0; color:#9a9895; cursor:pointer; width:28px; height:28px; border-radius:6px; } .ib:hover { color:#fff; background:#3a3835; }
   .tip { position:relative; display:inline-block; } .tip .tt { display:none; position:absolute; right:0; top:calc(100% + 8px); width:230px; background:#fff; color:#262421; font-size:12px; line-height:1.35; padding:8px 10px; border-radius:8px; z-index:5; box-shadow:0 6px 18px rgba(0,0,0,.4); }
   .tip:hover .tt, .tip:focus-within .tt { display:block; }
-  .tog { background:#3c3a37; color:#fff; border:0; border-radius:7px; padding:5px 10px; font-size:12px; font-weight:600; cursor:pointer; } .tog.on { background:#5865d8; }
+  .tog { display:inline-flex; align-items:center; gap:5px; background:#3c3a37; color:#fff; border:0; border-radius:7px; padding:5px 10px; font-size:12px; font-weight:600; cursor:pointer; } .tog.on { background:#5865d8; }
   .coach { display:flex; align-items:center; gap:10px; }
   .avatar { width:44px; height:44px; border-radius:50%; background:#3a3835; display:grid; place-items:center; font-size:24px; flex:none; border:2px solid #4a4743; }
   .bubble { position:relative; flex:1; background:#fff; color:#262421; border-radius:10px; padding:8px 12px; min-height:40px; font-size:14px; line-height:1.3; }
@@ -372,20 +422,29 @@
   .dot { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; font-size:10px; line-height:1; font-weight:800; color:#fff; flex:none; } .dot svg { width:64%; height:64%; display:block; }
   .prog { height:6px; background:#3c3a37; border-radius:4px; overflow:hidden; } .prog div { height:100%; background:#7a88ff; transition:width .2s; }
   .maia { background:#2f2d2a; border:1px solid #3f3c38; border-radius:8px; padding:6px 10px; font-size:13px; min-height:58px; transition:opacity .15s; } .maia.busy { opacity:.55; } .maia .mm.dim { color:#9a9895; } .maia .mh { color:#9a9895; font-size:11px; margin-bottom:3px; }
-  .maia .mrow { display:flex; gap:6px; flex-wrap:wrap; } .maia .mm { background:#3c3a37; border-radius:6px; padding:1px 7px; } .maia .mm.me { background:#5865d8; } .maia .msub { color:#9a9895; font-size:12px; margin-top:3px; }
+  .maia .mrow { display:flex; gap:6px; flex-wrap:wrap; } .maia .mm { background:#3c3a37; border-radius:6px; padding:1px 7px; } .maia .mm.me { background:#5865d8; }
   .sub2 { color:#9a9895; font-size:12px; margin-top:3px; } .err { color:#fa412d; }
-  .sum { display:grid; grid-template-columns: 1fr auto; gap:10px 14px; align-items:center; }
-  .acc { display:flex; gap:8px; } .acc div { text-align:center; min-width:74px; padding:4px 8px; border-radius:7px; } .acc small { display:block; font-size:10px; opacity:.75; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:84px; }
-  .acc b { font-size:18px; } .acc .w { background:#fff; color:#262421; } .acc .b { background:#403d39; }
-  .chips { display:flex; flex-wrap:wrap; gap:6px 10px; font-size:12px; color:#c8c6c3; } .chip { display:inline-flex; align-items:center; gap:5px; } .chip .dot { width:16px; height:16px; font-size:8px; }
+  .acts { display:flex; gap:6px; flex-wrap:wrap; } .acts button { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:38px; padding:0 12px; border:0; border-radius:8px; background:#3c3a37; color:#fff; font:600 13px/1.2 inherit; font-family:inherit; cursor:pointer; }
+  .acts button:hover { background:#4b4845; } .acts .opt { flex:1 1 auto; } .acts .main { flex:1 1 210px; background:#5865d8; } .acts .main:hover { background:#6a76e6; } .acts .main:active { transform:translateY(1px); } .acts .main:disabled { background:#3c3a37; color:#9a9895; cursor:default; }
+  .foot { display:flex; gap:2px; margin:-2px -8px -4px; } .foot button { flex:1; display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; border:0; border-radius:7px; background:none; color:#b5b3b0; font:500 12.5px/1 inherit; font-family:inherit; cursor:pointer; } .foot button:hover, .foot button[aria-expanded="true"] { color:#fff; background:#3a3835; }
+  button:focus-visible, select:focus-visible { outline:2px solid #b3bcff; outline-offset:1px; }
+  .tab { width:100%; border-collapse:collapse; font-size:13px; } .tab th, .tab td { padding:0; text-align:center; font-weight:400; } .tab .nm { text-align:left; max-width:104px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; padding-right:6px; } .tab .ac { font-weight:700; font-variant-numeric:tabular-nums; padding-right:4px; }
+  .tab th { height:24px; } .tab th .dot { width:18px; height:18px; font-size:9px; vertical-align:middle; } .tab .sq { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px; background:#fff; } .tab .b .sq { background:#121110; box-shadow:0 0 0 1px #6b6a68; }
+  .tab button { width:100%; min-width:22px; height:26px; border:0; border-radius:6px; background:none; color:#fff; font:600 13px/1 inherit; font-family:inherit; cursor:pointer; } .tab button:hover { background:#4b4845; } .tab .no { color:#6b6a68; }
+  .fresh .dot { animation: pop .35s cubic-bezier(.3,1.8,.5,1); } .fresh .sub { animation: slide .25s ease-out .08s backwards; } @keyframes pop { from { transform:scale(.3); } } @keyframes slide { from { opacity:0; transform:translateY(4px); } }
+  .min .coach .avatar, .min .maia, .min .tab, .min .graph, .min .foot, .min .set, .min .acts .opt { display:none; } .min .bubble::before { display:none; }
+  :host(.calm) * { animation:none !important; transition:none !important; }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
   svg.graph { width:100%; height:44px; display:block; cursor:pointer; border-radius:6px; background:#403d39; }
-  details { color:#9a9895; font-size:12px; } summary { cursor:pointer; }
-  .set { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:6px 0 0; }
+  .set { display:flex; flex-wrap:wrap; gap:8px; align-items:center; color:#b5b3b0; font-size:12.5px; }
   .set select { background:#3c3a37; color:#fff; border:0; border-radius:6px; padding:4px; } .set button { background:#3c3a37; color:#fff; border:0; border-radius:6px; padding:5px 10px; cursor:pointer; }`;
 
   // Rechess sits right above chess.com's buttons. chess.com adds its review block late and rebuilds the sidebar
   // after a game, so the place is checked on every tick, otherwise Rechess ends up below the buttons.
   function place(host, sidebar) {
+    const focus = focusBar(); // the panel stands on top of the focus view's column and scrolls in itself if the window is low
+    host.style.cssText = focus ? "display:block;flex:0 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;margin:0 16px" : "";
+    if (focus) { if (host.parentElement !== focus) focus.prepend(host); return; }
     const content = sidebar.querySelector(".sidebar-content");
     const anchor = content ? content.querySelector(".game-review-emphasis-component, .game-buttons-container-component")
       : sidebar.querySelector(".game-controls-view-component"); // the analysis page (/analysis/…) is built differently
@@ -396,11 +455,12 @@
     else if (!host.isConnected) (content || sidebar).appendChild(host);
   }
   function mount() {
+    if (S.active) document.addEventListener("keydown", onKey);
     const sidebar = document.querySelector("#board-layout-sidebar");
     const chessboard = document.querySelector("#board-layout-chessboard");
     if (!sidebar || !chessboard) return false;
     const host = document.createElement("div");
-    host.id = "fgr-host";
+    host.id = "fgr-host"; host.classList.toggle("calm", !!SET.calm);
     place(host, sidebar);
     const shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `<style>${PANEL_CSS}</style><div class="wrap" id="body"></div>`;
@@ -412,12 +472,12 @@
     overlay.innerHTML = `<div class="fgr-eval"><div class="fgr-eval-black"></div><span class="fgr-eval-t"></span></div>
       <svg class="fgr-arrows" viewBox="0 0 8 8"></svg><div class="fgr-badge"></div>`;
     chessboard.appendChild(overlay);
-    // while Rechess is open: no chess.com veil over the board after a test move, optionally hide chess.com's own engine row
+    // while Rechess is open: no chess.com veil over the board after a test move (content.js hides chess.com's own engine row)
     const st = document.createElement("style");
     st.id = "fgr-style";
     // chess.com's light veil marks "you are playing your own moves" – it stays then, but must not linger on the real game
     st.textContent = `body:not(.fgr-var) .board.analysis-overlay::before{display:none!important}
-      body.fgr-open #board-layout-sidebar :is(.quick-analysis-component, .quick-analysis-animated-tally-component, .game-review-buttons-component, .coach-nudge-game-review-quick-analysis, .coach-nudge-game-review-game-review){display:none!important}` + (SET.hideEngineRow !== false ? ENGINE_ROW : "");
+      body.fgr-open #board-layout-sidebar :is(.quick-analysis-component, .quick-analysis-animated-tally-component, .game-review-buttons-component, .coach-nudge-game-review-quick-analysis, .coach-nudge-game-review-game-review){display:none!important}`;
     document.head.appendChild(st);
     ui = { host, shadow, overlay, sidebar, $, chessboard };
     return true;
@@ -429,6 +489,7 @@
     const st = document.getElementById("fgr-style"); if (st) st.remove();
     document.body.classList.remove("fgr-var", "fgr-open");
     document.querySelectorAll(".fgr-mini").forEach((e) => e.remove());
+    document.removeEventListener("keydown", onKey);
     ui = null;
   }
 
@@ -442,9 +503,6 @@
     const v = (s * l.cp) / 100;
     return (v > 0 ? "+" : "") + v.toFixed(1);
   };
-  function sanOf(fen, uci) {
-    try { return new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san; } catch { return uci; }
-  }
   const PHRASE = { brilliant: "is brilliant", great: "is great", best: "is the best move", excellent: "is excellent", good: "is good", tricky: "is tricky", book: "is a theory move", inaccuracy: "is an inaccuracy", mistake: "is a mistake", miss: "misses a chance", blunder: "is a blunder" };
   const dotHtml = (c) => (c ? `<span class="dot" style="background:${CLS[c].col}">${CLS[c].sym}</span>` : "");
   const accFmt = (v) => (v == null ? "–" : v.toFixed(1));
@@ -453,7 +511,7 @@
     if (!ui) return;
     renderBody();
     renderMini();
-    S.shown = -2; // Overlay neu zeichnen
+    S._okey = ""; // Overlay neu zeichnen
     syncOverlay();
   }
 
@@ -476,20 +534,16 @@
     if (ply === OFF) return varBubble();
     if (ply <= 0 || !m) return `${t("Analysis complete.")} ${esc(H.White || t("White"))}: <b>${accFmt(S.acc.w)}</b> · ${esc(H.Black || t("Black"))}: <b>${accFmt(S.acc.b)}</b> ${t("accuracy.")}`;
     const c = S.cls[i], info = c ? CLS[c] : null, ev = fmtEval(ply), pos = !ev.startsWith("-");
-    const played = m.from + m.to + (m.promotion || "");
-    const best = S.pos[i] && S.pos[i].lines[0];
-    let sub = "";
-    if (c && best && !["best", "brilliant", "great", "book"].includes(c) && best.uci !== played) sub = t("Better was {move}", { move: `<b>${esc(sanOf(S.fens[i], best.uci))}</b>` });
+    const better = missed(ply), idea = why(S.fens[i], better || uciOf(m));
+    const sub = better ? `${t("Better was {move}", { move: `<b>${esc(sanOf(S.fens[i], better))}</b>` })}${idea ? ". " + esc(idea) : ""}` : esc(idea);
     return `<div class="row">${info ? dotHtml(c) : ""}<b>${esc(m.san)}${info ? " " + t(PHRASE[c]) : ""}</b>${ev ? `<span class="pill ${pos ? "pos" : ""}">${esc(ev.replace("+", ""))}</span>` : ""}</div>${sub ? `<div class="sub">${sub}</div>` : ""}`;
   }
 
   function summaryHtml() {
     if (!S.cls.length) return "";
-    const H = S.headers, cnt = FGRCore.counts(S.moves, S.cls);
-    const chips = ["brilliant", "great", "tricky", "best", "excellent", "mistake", "miss", "blunder"].filter((k) => cnt.w[k] || cnt.b[k])
-      .map((k) => `<span class="chip" title="${CLS[k].name}: ${cnt.w[k] || 0} / ${cnt.b[k] || 0}">${dotHtml(k)}${cnt.w[k] || 0} · ${cnt.b[k] || 0}</span>`).join("");
-    return `<div class="sum"><div class="chips">${chips || t("Nothing notable")}</div>
-      <div class="acc"><div class="w"><small>${esc(H.White || t("White"))}</small><b>${accFmt(S.acc.w)}</b></div><div class="b"><small>${esc(H.Black || t("Black"))}</small><b>${accFmt(S.acc.b)}</b></div></div></div>${graphSvg()}`;
+    const H = S.headers, cnt = FGRCore.counts(S.moves, S.cls), cols = ["brilliant", "great", "best", "excellent", "inaccuracy", "mistake", "miss", "blunder"].filter((k) => cnt.w[k] || cnt.b[k]);
+    const row = (c, name) => `<tr class="${c}"><td class="nm" title="${esc(name)}"><span class="sq"></span>${esc(name)}</td><td class="ac" title="${t("Accuracy")}">${accFmt(S.acc[c])}</td>${cols.map((k) => `<td>${cnt[c][k] ? `<button data-c="${c}" data-k="${k}" title="${t("{name}: jump to the next one", { name: CLS[k].name })}">${cnt[c][k]}</button>` : `<span class="no">0</span>`}</td>`).join("")}</tr>`;
+    return `<table class="tab"><tr><th></th><th></th>${cols.map((k) => `<th title="${CLS[k].name}">${dotHtml(k)}</th>`).join("")}</tr>${row("w", H.White || t("White"))}${row("b", H.Black || t("Black"))}</table>${graphSvg()}`;
   }
 
   // A link with the whole analysis after the # (moves and engine lines); the web app shows it without an account
@@ -500,24 +554,38 @@
       const board = document.querySelector("wc-chess-board"), flip = !!(board && board.classList.contains("flipped")), ply = Math.max(0, S.cur | 0);
       const url = `${FGRCore.SITE}app/#/s/${code}${ply || flip ? "." + ply + (flip ? "b" : "") : ""}`;
       await navigator.clipboard.writeText(url);
-      if (b) { b.textContent = "✓"; b.title = t("Link copied. Anyone with it sees this analysis, no account needed."); setTimeout(() => { if (b.isConnected) b.textContent = "⤴"; }, 2500); }
+      S.shared = t("Link copied"); if (b) b.title = t("Link copied. Anyone with it sees this analysis, no account needed.");
     } catch {
-      if (b) { b.textContent = "!"; b.title = t("The link could not be made."); }
+      S.shared = t("The link could not be made.");
     }
+    const show = () => { const el = ui && ui.$("#shareBtn span"); if (el) el.textContent = S.shared || t("Share"); };
+    show(); setTimeout(() => { S.shared = ""; show(); }, 2500);
   }
 
   function renderBody() {
-    const body = ui.$("#body"), old = body.querySelector("details"), open = old && old.open; // stays open while stepping through the game
+    const body = ui.$("#body"), focus = ui.shadow.activeElement && ui.shadow.activeElement.id, done = S.cls.length > 0, keys = done ? keyPlies() : [], fresh = S.drawn !== S.cur; S.drawn = S.cur;
     const prog = S.error || !S.status ? "" : `<div><div class="prog"><div style="width:${((S.progress || 0) * 100).toFixed(1)}%"></div></div><div class="sub2">${esc(S.status)}</div></div>`;
-    body.innerHTML = `<div class="head"><b>${LOGO_SVG}Rechess</b><span class="tip"><button class="tog ${S.showBest !== false ? "on" : ""}" id="bestBtn" aria-label="${t("Show best move as arrow")}">★ ${t("Best move")}</button><span class="tt">${t("Shows the engine's choice in this position as a green arrow on the board – only if your move differs.")}</span></span>${S.cls.length ? `<button class="ib" id="shareBtn" title="${t("Copy a link to this analysis. Anyone with it can view it in the Rechess web app, no account needed.")}" aria-label="${t("Share")}">⤴</button>` : ""}<button class="ib" id="dash" title="${t("Open dashboard")}">⚙</button><button class="ib" id="close" title="${t("Hide Rechess")}">×</button></div>
-      <div class="coach"><div class="avatar">♞</div><div class="bubble">${bubbleHtml()}</div></div><div class="maia" id="maia" hidden></div>${prog}${summaryHtml()}
-      <details${open ? " open" : ""}><summary>${t("Analysis settings")}</summary><div class="set"><span>${t("Engine")}: <b style="color:#fff">${SET.model === "full" ? "Stockfish 19 Full" : "Stockfish 19 Lite"}</b> (${t("local")})</span><label>${t("Depth")} <select id="depth">${[...new Set([8, 10, 12, 14, 16, 18, 20, 22, 24, S.depth])].sort((a, b) => a - b).map((d) => `<option value="${d}">${d}</option>`).join("")}</select></label><label>${t("Performance")} <select id="preset"><option value="eco">${t("Eco")}</option><option value="balanced">${t("Balanced")}</option><option value="max">${t("Maximum")}</option></select></label><button id="rerun">${t("Re-analyse")}</button></div></details>`;
+    const btn = (id, icon, label, title, cls = "") => `<button id="${id}" class="${cls}" title="${title}">${KBIcon(icon, 17)}<span>${label}</span></button>`;
+    body.className = "wrap" + (S.min ? " min" : "") + (fresh ? " fresh" : "");
+    body.innerHTML = `<div class="head"><b>${LOGO_SVG}Rechess</b><span class="tip"><button class="tog ${S.showBest !== false ? "on" : ""}" id="bestBtn" aria-pressed="${S.showBest !== false}">${KBIcon("starOn", 13)}${t("Best move")}</button><span class="tt">${t("Green arrow: the best move for the side to move, if the game went differently.")}</span></span><button class="ib" id="minBtn" title="${S.min ? t("Show everything") : t("Make the panel smaller")}" aria-label="${S.min ? t("Show everything") : t("Make the panel smaller")}" aria-expanded="${!S.min}">${KBIcon(S.min ? "up" : "down", 18)}</button><button class="ib" id="close" title="${t("Hide Rechess")}" aria-label="${t("Hide Rechess")}">${KBIcon("close", 17)}</button></div>
+      <div class="coach"><div class="avatar" aria-hidden="true">♞</div><div class="bubble">${bubbleHtml()}</div></div><div class="maia" id="maia" hidden></div>${prog}
+      ${done ? `<div class="acts"><button id="keyBtn" class="main" ${keys.length ? "" : "disabled"} title="${t("Jumps to the next brilliant move or mistake. Key: N")}">${KBIcon("skip", 17)}<span>${keys.length ? t("Next key moment") : t("Nothing notable")}</span></button>${canTrain() ? btn("trainBtn", "target", t("Practise"), t("Find the better move yourself, in the training"), "opt") : ""}${btn("boardBtn", "board", t("Analysis board"), t("Opens this game on the Rechess analysis board to try out moves"), "opt")}</div>` : ""}${summaryHtml()}
+      <div class="foot">${done ? btn("shareBtn", "share", S.shared || t("Share"), t("Copy a link to this analysis. Anyone with it can view it in the Rechess web app, no account needed.")) : ""}${btn("dash", "grid", t("Dashboard"), t("Open dashboard"))}<button id="setBtn" aria-expanded="${!!S.setOpen}" title="${t("Analysis settings")}">${KBIcon("gear", 17)}<span>${t("Settings")}</span></button></div>
+      <div class="set"${S.setOpen ? "" : " hidden style=\"display:none\""}><label>${t("Depth")} <select id="depth">${[...new Set([8, 10, 12, 14, 16, 18, 20, 22, 24, S.depth])].sort((a, b) => a - b).map((d) => `<option value="${d}">${d}</option>`).join("")}</select></label><label>${t("Performance")} <select id="preset"><option value="eco">${t("Eco")}</option><option value="balanced">${t("Balanced")}</option><option value="max">${t("Maximum")}</option></select></label><button id="rerun">${t("Re-analyse")}</button><button id="allSet">${t("All settings")}</button></div>`;
     const $ = ui.$;
     maiaUpdate();
     $("#depth").value = String(S.depth);
     $("#preset").value = getPreset();
     $("#preset").onchange = () => saveSettings({ preset: $("#preset").value });
-    $("#dash").onclick = () => bg({ type: "open-dashboard" });
+    $("#dash").onclick = () => openDash("");
+    $("#allSet").onclick = () => openDash("settings/analysis");
+    $("#setBtn").onclick = () => { S.setOpen = !S.setOpen; renderBody(); };
+    $("#minBtn").onclick = () => { S.min = !S.min; chrome.storage.local.set({ panelMin: S.min }); renderBody(); };
+    if ($("#keyBtn")) $("#keyBtn").onclick = () => nextOf(keyPlies());
+    if ($("#trainBtn")) $("#trainBtn").onclick = () => openDash(`training/mistake/${S.gameId}:${S.cur}`);
+    if ($("#boardBtn")) $("#boardBtn").onclick = openOnBoard;
+    ui.shadow.querySelectorAll(".tab button").forEach((b) => (b.onclick = () => nextOf(S.cls.map((c, i) => (c === b.dataset.k && S.moves[i].color === b.dataset.c ? i + 1 : 0)).filter(Boolean))));
+    if (focus && $("#" + focus)) $("#" + focus).focus({ preventScroll: true }); // the buttons are drawn anew: the keyboard stays where it was
     if ($("#shareBtn")) $("#shareBtn").onclick = shareAnalysis;
     $("#close").onclick = stop;
     $("#rerun").onclick = () => { S.depth = +$("#depth").value || S.depth; saveSettings({ depth: S.depth }); if (!S.moves.length) return start(S.gameId, S.gameKind); S.error = ""; runAnalysis().catch(failed); };
@@ -595,7 +663,7 @@
     varBusy = true;
     const token = S.token;
     try {
-      const cache = await loadCache();
+      let cache = null; // read when a position is not known yet: stepping through a known line costs no storage access
       for (let k = 0; k < v.fens.length; k++) {
         if (S.var !== v || token !== S.token) return;
         if (v.pos[k]) continue;
@@ -605,10 +673,11 @@
           const g = new Chess(fen);
           p = { fen, terminal: g.isGameOver(), mate: g.isCheckmate(), lines: [] };
           if (!p.terminal) {
+            cache = cache || (await loadCache());
             const d = needDepth(fen, S.depth);
             let lines = cacheGet(cache, fen, d, SET.model);
             if (!lines) {
-              varEng = varEng || FGRCore.openEngine({ workers: 1, model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
+              varEng = varEng || openEngine(1);
               lines = await (await varEng).analyse(fen, d);
               cachePut(cache, fen, d, SET.model, lines);
             }
@@ -622,7 +691,7 @@
         S._okey = "";
         if (S.cur === OFF && ui) { renderBody(); syncOverlay(); }
       }
-      saveCache(cache);
+      if (cache) saveCache(cache);
     } catch { closeVarEngine(); }
     finally {
       varBusy = false;
@@ -654,7 +723,7 @@
   }
 
   // ---------- Overlay (Eval-Leiste, Symbol, Pfeil) ----------
-  function sqCenter(sq, br, flipped) {
+  function sqCenter(sq, flipped) {
     const f = sq.charCodeAt(0) - 97, r = +sq[1] - 1;
     return [((flipped ? 7 - f : f) + 0.5), ((flipped ? r : 7 - r) + 0.5)];
   }
@@ -670,9 +739,9 @@
     const v = curView();
     ui.overlay.style.display = v ? "" : "none";
     if (!v) return;
-    const key = [S.cur, v.key, flipped, Math.round(br.left - cr.left), Math.round(br.top - cr.top), Math.round(br.width), S.shown === -2].join();
-    if (key === S._okey && S.shown !== -2) return;
-    S._okey = key; S.shown = S.cur;
+    const key = [S.cur, v.key, flipped, Math.round(br.left - cr.left), Math.round(br.top - cr.top), Math.round(br.width)].join();
+    if (key === S._okey) return;
+    S._okey = key;
     const o = ui.overlay;
     const ox = br.left - cr.left, oy = br.top - cr.top;
     o.style.left = ox + "px"; o.style.top = oy + "px"; o.style.width = br.width + "px"; o.style.height = br.height + "px";
@@ -697,25 +766,28 @@
     const badge = o.querySelector(".fgr-badge");
     const c = v.mv && v.cls;
     if (c) {
-      const [cx, cy] = sqCenter(v.mv.to, br, flipped);
+      const [cx, cy] = sqCenter(v.mv.to, flipped);
       const sz = br.width / 8;
       const d = sz * 0.34;
       badge.style.cssText = `display:flex;left:${(cx + 0.5) * sz - d * 0.72}px;top:${(cy - 0.5) * sz - d * 0.28}px;width:${d}px;height:${d}px;background:${CLS[c].col};font-size:${d * 0.5}px`;
       badge.innerHTML = CLS[c].sym;
+      if (S._badge !== S.cur + c && !SET.calm && !matchMedia("(prefers-reduced-motion: reduce)").matches) badge.animate([{ transform: "scale(.2)" }, { transform: "scale(1.25)", offset: 0.6 }, { transform: "scale(1)" }], { duration: 320, delay: 90, fill: "backwards", easing: "ease-out" });
+      S._badge = S.cur + c;
     } else badge.style.display = "none";
 
     // Pfeil für den besseren Zug
     const svg = o.querySelector(".fgr-arrows");
     svg.innerHTML = "";
     const p = v.pos;
-    // in the game: the better move, only where the game went differently; in your own line simply the best move
-    if (S.showBest !== false && p && p.lines.length && S.cls.length && (v.next || S.cur === OFF)) {
-      const u = p.lines[0].uci, m = v.next;
-      if (!m || u !== m.from + m.to + (m.promotion || "")) {
-        const [x1, y1] = sqCenter(u.slice(0, 2), br, flipped), [x2, y2] = sqCenter(u.slice(2, 4), br, flipped);
+    // always for the side to move: the best move, only where the game went differently; in your own line simply the best move.
+    // (the better move the last one missed is named in the panel)
+    if (S.showBest !== false && S.cls.length) {
+      const m = v.next, best = p && p.lines.length && (m || S.cur === OFF) ? p.lines[0].uci : "", u = best && m && best === uciOf(m) ? "" : best;
+      if (u) {
+        const [x1, y1] = sqCenter(u.slice(0, 2), flipped), [x2, y2] = sqCenter(u.slice(2, 4), flipped);
         const a = Math.atan2(y2 - y1, x2 - x1), hl = 0.4;
         const ex = x2 - Math.cos(a) * hl * 0.8, ey = y2 - Math.sin(a) * hl * 0.8;
-        svg.innerHTML = `<g opacity=".8" fill="#81b64c" stroke="#81b64c"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke-width=".17" stroke-linecap="round"/><polygon stroke="none" points="${x2},${y2} ${x2 - Math.cos(a - 0.45) * hl},${y2 - Math.sin(a - 0.45) * hl} ${x2 - Math.cos(a + 0.45) * hl},${y2 - Math.sin(a + 0.45) * hl}"/></g>`;
+        svg.innerHTML = `<g opacity="${S.cur === OFF ? 0.85 : 0.7}" fill="#81b64c" stroke="#81b64c"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke-width=".17" stroke-linecap="round"/><polygon stroke="none" points="${x2},${y2} ${x2 - Math.cos(a - 0.45) * hl},${y2 - Math.sin(a - 0.45) * hl} ${x2 - Math.cos(a + 0.45) * hl},${y2 - Math.sin(a + 0.45) * hl}"/></g>`;
       }
     }
   }
@@ -728,7 +800,7 @@
     const ids = (location.pathname + location.search + location.hash).match(/\d{6,}/g);
     if (ids ? !ids.includes(String(S.gameId)) : location.pathname !== S.startPath) return true;
     // a live game is in progress: its move list stays shorter than the analysed game (debounced, the list re-renders)
-    if (S.moves.length > 0 && moveNodes().length < S.moves.length) return ++S.shortTicks > 8;
+    if (S.moves.length > 0 && (inFocus() ? +askBoard("fgr-get-length", "fgr-length") || 0 : moveNodes().length) < S.moves.length) return ++S.shortTicks > 8;
     S.shortTicks = 0;
     return false;
   }
@@ -753,7 +825,7 @@
   function stop() {
     S.active = false; S.token++; S.run++;
     clearInterval(timer); timer = null;
-    if (engine) engine.close(); engine = null;
+    if (engine) engine.close(); engine = null; dropWarm();
     closeVarEngine(); S.var = null; VARPOS.clear();
     if (MAIA.port) { try { MAIA.port.disconnect(); } catch {} MAIA.port = null; }
     MAIA.ok = null; MAIA.html = ""; MAIA.cache.clear();
@@ -796,6 +868,7 @@
     render();
     if (redirected) closeGameOverModal();
     timer = setInterval(tick, 120);
+    warmEngine();
     try {
       const pgn = await loadPgn(id, kind);
       if (run !== S.run) return;
@@ -811,7 +884,7 @@
   }
   function failed(e) {
     if (!S.active) return;
-    S.token++; if (engine) engine.close(); engine = null; closeVarEngine();
+    S.token++; if (engine) engine.close(); engine = null; dropWarm(); closeVarEngine();
     S.error = t("Error: {msg}", { msg: e.message }); S.status = S.error;
     if (ui) render();
   }

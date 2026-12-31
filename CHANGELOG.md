@@ -1,6 +1,51 @@
 ﻿# Changelog
 
 ## Unreleased
+- Livelier board: pieces lift, glide and land, captured pieces are knocked off the board, checks and castling have their own motion, and the rating of a move lands together with the piece. Good moves in a row are counted and sound higher each time; a won game or a cleanly solved exercise ends with confetti. Can be turned off under Settings → Board & sound → Celebrate good moves, and is off when the system asks for reduced motion.
+- Web app review: captured material next to the names, a closing line with accuracy and longest run, and a button that opens the game on the analysis board.
+- Panel on chess.com and Lichess, new layout: a large "Next key moment" button (key N), a table of both players in which a click jumps to the move, buttons to practise a mistake or open the game on the analysis board, and a button to make the panel smaller. The green arrow always belongs to the side to move.
+- Quick search in the dashboard (Ctrl + K): pages, settings, your games and other players in one field.
+- Training opens with one page that shows every exercise and how far you are.
+- Overview: what you can do now comes first (last game, daily puzzle, your most frequent mistake), the statistics follow. A layout you arranged yourself stays; "Reset" gives the new one.
+- Games: filters for result, mode and not analysed, the whole row opens the game, empty columns are left out, and games can be analysed from this page.
+- Analysis board: names, ratings, accuracy, result and date when it is opened from a game; the bar shows both sides' chance to win; larger buttons, also to the start and the end.
+- Coach: "Arch nemesis" plays under the name and at the rating of the player you have lost to most often.
+- Overview: widgets can be filled or see-through, all together or one by one. The row with period and mode keeps its place while customising. Widgets close up without gaps, and while customising they stand where they will stand afterwards; hidden ones wait at the bottom.
+- Player search with its own list of the players you looked at. The page of another player opens with their latest game and their games, the statistics are folded.
+- Settings: "Reduce animations", for slower devices and for a calmer view. "Check for updates" turns green when nothing newer is out.
+- Fixed: chess.com's focus view (key Z) ended the review. It now goes on there, with the panel beside the board.
+- Fixed: the analysis board overwrote the chosen pieces, board colours and sounds.
+- Fixed: with a chess.com and a Lichess account, the profiles at the end of the overview ran over the footer.
+- Fixed: the menu at the top moved sideways between pages with and without a scrollbar.
+- Calmer look: one set of icons instead of emojis, flat surfaces, a single line for news, shorter texts in the settings with fine-tuning under "Advanced".
+- Training: an analysis board. Play the moves of both sides yourself; every position is evaluated while you play, each move gets its symbol and an arrow shows the best move. A PGN, moves or a FEN can be pasted to replay a game, and trying another move keeps the game to go back to.
+- Phone app, now with what the dashboard has: quick search at the top, the analysis board for your latest game, filters for your games (result, not analysed, opponent), the latest game first on another player's page, suggestions while you type a player's name, filled or see-through widgets, and hidden widgets at the bottom while customising.
+- Phone app, more motion: pages slide in from the side of their tab, charts draw themselves and numbers count up when a widget is first seen, the tab icons hop. "Reduce animations" in the settings turns all of it off.
+- Phone app: it looks for a new version when you come back to it, not only when it starts, and shows when one is ready. "Check for updates" in the settings does it at once.
+- Web app: the "Account & data" tab in the settings of the phone layout is translated again.
+
+## 2.1.0
+- Web app and training: special moves are animated on the board. With a brilliant move the piece lifts off and slams down, with a shock wave and sparks; great moves light up their square, blunders shake. Off when the system asks for reduced motion.
+- Fixed: the page of another player showed no games, and its search and filters did nothing, after "Games" or the overview had been open.
+- Easier to use with a screen reader or the keyboard: filters, switches and sliders have names, the player search shows where the focus is, and move labels and the Support button are easier to read.
+- Less work in the background: open dashboards no longer reload everything each time a chess.com or Lichess page is opened, the phone app no longer reads every saved analysis just to know which games have one, and stepping through your own line no longer reads and writes the position cache on every move.
+- Web app: the user counter keeps a single number. No names, hashes or other identifiers are sent or stored any more.
+- Sync server: when two devices upload at the same moment, neither change is lost.
+- Code tidied: shared helpers instead of copies, unused parts removed; the web page's script list is made from the extension's (scripts/sync-app.mjs).
+
+## 2.0.3
+- Connecting a device to an existing sync account asks which settings to keep, the server's or this device's, when both have been changed. Favourites are merged one by one, so stars set on two devices all stay.
+- Settings → Sync shows when the sync is done. It stayed at "Syncing …" after connecting, although everything was synced within a second; the result was written into the top bar instead.
+
+## 2.0.2
+- The numbers on the overview count up once when the page opens, not a second time when new games have been loaded.
+- Reviews of a game on chess.com start sooner: the moves come from chess.com's first answer instead of searching up to six monthly archives, and the engine starts while the game is still loading.
+- Phone app: the page shows at once instead of waiting for the analyses of the dashboard and the extension. Coming back to it loads only the newest months; older ones are kept and checked once a day or with the refresh button.
+- Openings are looked up once per game, and the position cache drops the positions not used for the longest time, so common openings stay in it.
+- Less load: the chess library is a third of its size, Lichess pages no longer load the whole language file, and the extension closes its engine page after a minute without use.
+- Web app: the offline copy is made after the first page load, its version is set automatically (scripts/sync-app.mjs), and files are no longer asked for again on every visit.
+- Removed unused texts, styles and images.
+- Faster analysis: the engine search per position has a ceiling (3 million nodes at depth 14, more for deeper settings). About one position in a hundred used to take 25 to 70 times as long as the others and held the game at "53 / 54"; all other positions are searched as before.
 - After the extension was updated or reloaded, "Review" on an open chess.com tab reloads the page and starts the review, instead of failing with "Extension context invalidated".
 - New logo: a pawn inside a rewind arrow, for going through your game again. Extension icons, website, phone app and the buttons on chess.com and Lichess use it; one indigo accent everywhere.
 - "Brilliant" also in clearly won positions (up to about +9.5), as on chess.com: a piece sacrifice at +7 or +8 was rated only "best" before.

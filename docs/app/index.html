@@ -33,9 +33,9 @@
     
   </nav>
   <div class="dtop-end">
-    <a class="dchip" href="dash.html#settings"><span class="av" id="dAv"></span><span id="dName"></span></a>
-    <a class="dbtn kofi" href="https://ko-fi.com/wladermisch" target="_blank" rel="noopener"><span aria-hidden="true">☕</span> <span data-i18n="Support">Support</span></a>
-    <a class="dbtn" href="dash.html" data-i18n="Refresh">Refresh</a>
+    <a class="dchip" href="dash.html#settings"><span class="av" id="dAv"></span><span id="dName"></span><span data-i18n="Settings" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Settings</span></a>
+    <a class="dbtn kofi" href="https://ko-fi.com/wladermisch" target="_blank" rel="noopener"><span aria-hidden="true" data-kbi="cup"></span> <span data-i18n="Support">Support</span></a>
+    <a class="dbtn" href="dash.html" title="Refresh" data-i18n-title="Refresh" aria-label="Refresh" data-i18n-label="Refresh"><span aria-hidden="true" data-kbi="refresh"></span></a>
   </div>
 </header>
 
@@ -50,8 +50,9 @@
     
   </nav>
   <div class="bar-end">
-    <a class="kofibtn" href="https://ko-fi.com/wladermisch" target="_blank" rel="noopener"><span aria-hidden="true">☕</span> <span data-i18n="Support">Support</span></a>
+    <a class="kofibtn" href="https://ko-fi.com/wladermisch" target="_blank" rel="noopener"><span aria-hidden="true" data-kbi="cup"></span> <span data-i18n="Support">Support</span></a>
     <button class="refreshtxt" id="refreshTxt" type="button" data-i18n="Refresh">Refresh</button>
+    <button class="ib" id="findBtn" type="button" data-i18n-label="Find anything" aria-label="Find anything"><span aria-hidden="true" data-kbi="search" data-size="23"></span></button>
     <button class="ib" id="refreshBtn" type="button" data-i18n-label="Refresh" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg></button>
     <a class="chip" id="chip" href="#/settings" hidden><span class="av" id="chipAv"></span><span id="chipName"></span></a>
   </div>
@@ -70,7 +71,7 @@
         <label for="user" id="userLbl" data-i18n="chess.com username">chess.com username</label>
         <input id="user" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. hikaru" data-i18n-placeholder="e.g. hikaru">
         <button class="btn primary big" data-i18n="Continue">Continue</button>
-        <p class="hint" data-i18n="Only public data is loaded. No password needed. Rechess counts users anonymously (hashed name).">Only public data is loaded. No password needed. Rechess counts users anonymously (hashed name).</p>
+        <p class="hint" data-i18n="Only public data is loaded. No password needed. Rechess counts anonymously how many browsers use it.">Only public data is loaded. No password needed. Rechess counts anonymously how many browsers use it.</p>
         <p class="hint" data-i18n="Play on Take Take Take? Your games there are played on Lichess: choose Lichess and enter your Lichess name, or paste the link to your Take Take Take profile.">Play on Take Take Take? Your games there are played on Lichess: choose Lichess and enter your Lichess name, or paste the link to your Take Take Take profile.</p>
         <p class="err" id="userErr" role="alert"></p>
       </form>
@@ -80,9 +81,9 @@
   <!-- HOME -->
   <section id="v-home" class="view" hidden>
     <div class="profile" id="profile"></div>
-    <div class="ratings" id="ratings"></div>
     <div id="latest"></div>
     <div class="card" id="dailyTile"></div>
+    <div class="ratings" id="ratings"></div>
     <div id="widgets" class="widgets"></div>
     <form class="card psearch" id="pSearch" role="search">
       <h2 data-i18n="Look up a player">Look up a player</h2>
@@ -123,6 +124,7 @@
       <ul class="list" id="saved"></ul>
     </div>
     <h2 data-i18n="Your games">Your games</h2>
+    <div class="gfilt" id="gFilt"></div>
     <p class="status" id="gamesStatus" role="status"></p>
     <ul class="list" id="games"></ul>
     <button class="btn more" id="moreBtn" hidden data-i18n="Load older games">Load older games</button>
@@ -132,8 +134,11 @@
   <section id="v-player" class="view" hidden>
     <a class="btn small back" href="#/" id="pBack"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12l7 7"/></svg><span data-i18n="Back">Back</span></a>
     <div class="profile" id="pProfile"></div>
-    <div class="ratings" id="pRatings"></div>
-    <div class="stats" id="pStats"></div>
+    <div id="pLatest"></div>
+    <details class="card fold" id="pFold"><summary><span aria-hidden="true" data-kbi="down" data-size="18"></span><b data-i18n="Statistics">Statistics</b></summary>
+      <div class="ratings" id="pRatings"></div>
+      <div class="stats" id="pStats"></div>
+    </details>
     <p class="status" id="pStatus" role="status"></p>
     <ul class="list" id="pGames"></ul>
     <button class="btn more" id="pMore" hidden data-i18n="Load older games">Load older games</button>
@@ -193,6 +198,7 @@
               <button id="cBest" type="button" class="tog on" aria-pressed="true" title="Green arrow: the best move in this position" data-i18n-title="Green arrow: the best move in this position"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M12 2.8l2.8 5.9 6.4.9-4.7 4.5 1.2 6.4L12 17.4l-5.7 3.1 1.2-6.4-4.7-4.5 6.4-.9z"/></svg><span data-i18n="Best move">Best move</span></button>
               <button id="cIdeas" type="button" class="tog on" aria-pressed="true" title="Yellow arrows: what the last move does" data-i18n-title="Yellow arrows: what the last move does"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M9 5h10v10"/></svg><span data-i18n="Ideas">Ideas</span></button>
               <button id="cKey" type="button" title="Jump to the next key moment" data-i18n-title="Jump to the next key moment"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg><span data-i18n="Key moment">Key moment</span></button>
+              <button id="cBoard" type="button" title="Opens this game on the analysis board to try out moves" data-i18n-title="Opens this game on the analysis board to try out moves"><span aria-hidden="true" data-kbi="board"></span><span data-i18n="Analysis board">Analysis board</span></button>
             </div>
           </div>
           <div class="detail" id="detail">
@@ -204,8 +210,9 @@
             </div>
             <div class="sheet-tools">
               <button id="sFlip" class="btn small" type="button"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4v14M8 4 4.5 7.5M8 4l3.5 3.5M16 20V6M16 20l-3.5-3.5M16 20l3.5-3.5"/></svg> <span data-i18n="Flip board">Flip board</span></button>
-              <button id="sBest" class="btn small tog on" type="button" aria-pressed="true" data-i18n="★ Best move">★ Best move</button>
-              <button id="sIdeas" class="btn small tog on" type="button" aria-pressed="true" data-i18n="↗ Ideas">↗ Ideas</button>
+              <button id="sBest" class="btn small tog on" type="button" aria-pressed="true" ><span aria-hidden="true" data-kbi="starOn" data-size="16"></span><span data-i18n="Best move">Best move</span></button>
+              <button id="sIdeas" class="btn small tog on" type="button" aria-pressed="true" ><span aria-hidden="true" data-kbi="bolt" data-size="16"></span><span data-i18n="Ideas">Ideas</span></button>
+              <button id="sBoard" class="btn small" type="button"><span aria-hidden="true" data-kbi="board"></span><span data-i18n="Analysis board">Analysis board</span></button>
             </div>
             <svg class="graph" id="graph" viewBox="0 0 400 60" preserveAspectRatio="none" aria-label="Evaluation graph"><rect width="400" height="60" fill="#2a2f4c"/><polygon id="gArea" fill="#e9e5da"/><line x1="0" x2="400" y1="30" y2="30" stroke="#6b7194" stroke-width=".6"/><line id="gCur" y1="0" y2="60" stroke="#7a88ff" stroke-width="2"/></svg>
             <div class="chips" id="chips"></div>
@@ -244,6 +251,16 @@
       <p class="hint" id="deskRow" hidden><a href="?view=desktop" data-i18n="Switch to the desktop layout">Switch to the desktop layout</a></p>
     </div>
     <div class="card form" data-st="general">
+      <label class="switch-row" for="sCalm"><span data-i18n="Reduce animations">Reduce animations</span><input type="checkbox" id="sCalm"></label>
+      <p class="hint" data-i18n="No movement and no effects. Easier on slower devices and calmer for the eyes.">No movement and no effects. Easier on slower devices and calmer for the eyes.</p>
+      <p class="hint" id="calmSys" hidden data-i18n="This device asks for reduced motion in its system settings, so animations are off.">This device asks for reduced motion in its system settings, so animations are off.</p>
+    </div>
+    <div class="card form" data-st="general">
+      <b data-i18n="Updates">Updates</b>
+      <p class="hint" data-i18n="The app is kept on this device and fetches new versions by itself.">The app is kept on this device and fetches new versions by itself.</p>
+      <div class="row wrap"><button class="btn primary upd-check" id="updCheck" type="button" aria-live="polite"><span aria-hidden="true" data-kbi="refresh" data-size="18"></span><span data-i18n="Check for updates">Check for updates</span></button></div>
+    </div>
+    <div class="card form" data-st="general">
       <b data-i18n="Introduction">Introduction</b>
       <p class="hint" data-i18n="The short tour from your first visit: where to analyse, train, customise and look up players.">The short tour from your first visit: where to analyse, train, customise and look up players.</p>
       <div class="row wrap"><button class="btn small" id="tourBtn" type="button" data-i18n="Show the tour again">Show the tour again</button></div>
@@ -255,7 +272,7 @@
     <div class="card form" data-st="general">
       <b data-i18n="About">About</b>
       <p class="hint" data-i18n="Rechess is free, its source code is public, and it is not affiliated with chess.com. Analysis runs with Stockfish 19 Lite in your browser.">Rechess is free, its source code is public, and it is not affiliated with chess.com. Analysis runs with Stockfish 19 Lite in your browser.</p>
-      <div class="row wrap"><a class="btn small" href="../">Website</a><a class="btn small" href="https://github.com/wladermisch/rechess" rel="noopener">GitHub</a><a class="btn small kofi" href="https://ko-fi.com/wladermisch" rel="noopener">☕ Ko-fi</a></div>
+      <div class="row wrap"><a class="btn small" href="../">Website</a><a class="btn small" href="https://github.com/wladermisch/rechess" rel="noopener">GitHub</a><a class="btn small kofi" href="https://ko-fi.com/wladermisch" rel="noopener"><span aria-hidden="true" data-kbi="cup"></span> Ko-fi</a></div>
     </div>
     <div class="card form" data-st="analysis">
       <label for="sDepth"><span data-i18n="Analysis depth">Analysis depth</span> <b id="sDepthV"></b></label>
@@ -305,6 +322,7 @@
 <script src="locales/de.js"></script>
 <script src="locales/app-de.js"></script>
 <script src="lib/chess.global.js"></script>
+<script src="icons.js"></script>
 <script src="core.js"></script>
 <script src="move.js"></script>
 <script src="openings.js"></script>

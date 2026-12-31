@@ -12,9 +12,9 @@
   const CORES = navigator.hardwareConcurrency || 4;
   const preset = (name, icon, workers, desc) => ({ get name() { return t(name); }, icon, workers, get desc() { return t(desc); } });
   const PRESETS = {
-    eco: preset("Eco", "🌱", 2, "Uses only 2 engines at once. A bit slower, but the lightest load on your processor – ideal for laptops."),
-    balanced: preset("Balanced", "⚖️", Math.max(2, Math.ceil(CORES / 2)), "Half of the processor cores. A good compromise between speed and load."),
-    max: preset("Maximum", "🚀", Math.max(2, CORES - 1), "All cores but one. Fastest, with a short burst of full load."),
+    eco: preset("Eco", "leaf", 2, "Uses only 2 engines at once. A bit slower, but the lightest load on your processor – ideal for laptops."),
+    balanced: preset("Balanced", "scale", Math.max(2, Math.ceil(CORES / 2)), "Half of the processor cores. A good compromise between speed and load."),
+    max: preset("Maximum", "bolt", Math.max(2, CORES - 1), "All cores but one. Fastest, with a short burst of full load."),
   };
   const MODES = tmap({ rapid: "Rapid", blitz: "Blitz", bullet: "Bullet", daily: "Daily", classical: "Classical" });
   const HOW = tmap({
@@ -23,7 +23,7 @@
     timevsinsufficient: "Timeout vs. insufficient material", win: "Win", aborted: "Aborted",
   });
   const DRAWS = ["agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"];
-  const DEFAULTS = { lang: "", showKofi: true, showNav: true, depth: 14, preset: "balanced", model: "lite", maia: true, hideEngineRow: true, quick: true, quickDepth: 8, decisive: 1500, username: "", lichess: "", source: "all", historyMonths: 12 };
+  const DEFAULTS = { lang: "", showKofi: true, showNav: true, depth: 14, preset: "balanced", model: "lite", maia: true, hideEngineRow: true, quick: true, quickDepth: 8, decisive: 1500, username: "", lichess: "", source: "all", historyMonths: 12, calm: false, widgetLook: "panel" };
 
   // In the web app, links open the game inside the app instead of on chess.com
   // chess.com opens in a new tab; inside the web app the analysis opens in the same tab
@@ -40,6 +40,13 @@
   const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
   const f1 = (v) => (v == null ? "–" : v.toFixed(1));
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+
+  function saveFile(name, text, type) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
 
   let SET = { ...DEFAULTS }, GAMES = {}, HIST = {}, PROFILE = null, SYNC = { months: {} }, ACCOUNT = null, LIPROFILE = null, LIACCOUNT = null;
   let filt = { period: "90", mode: "all" }, syncing = false, batch = null, syncLater = null;
@@ -67,7 +74,7 @@
     if (Object.values(HIST).some((h) => !h.ov)) SYNC.months = {};
     if (SYNC.months) Object.keys(SYNC.months).forEach((k) => { if (!k.includes(":") && legacy) { SYNC.months[lc(legacy) + ":" + k] = SYNC.months[k]; delete SYNC.months[k]; } });
   }
-  const saveSet = () => { if (REAL) return Promise.resolve(); if (window.KB_WEB) try { localStorage.setItem("kb-model", SET.model || "lite"); localStorage.setItem("kb-maia", SET.maia === false ? "0" : "1"); } catch {} return chrome.storage.local.set({ settings: SET }); };
+  const saveSet = () => { if (REAL) return Promise.resolve(); return chrome.storage.local.set({ settings: SET }); };
   const lc = (s) => String(s || "").toLowerCase();
   // bekannte Konten: automatisch erkanntes, manuell hinzugefügte, bisher gesyncte
   function accountList() {
@@ -114,26 +121,15 @@
   // Which side did the current user play in an analysed game? null = a game of another account
   const sideOf = (g) => { const u = lc(isLi(g) ? liUser() : user()); return u && lc(g.black) === u ? "b" : u && lc(g.white) === u ? "w" : null; };
   const myGames = () => Object.values(GAMES).filter((g) => g && g.cnt && sideOf(g));
-  // Opening family of a game ("Sicilian Defense") from its first moves, looked up in the Lichess opening list
-  function openingOf(pgn, list) {
-    if ((!pgn && !list) || !window.KBOpenings) return "";
-    try {
-      const body = list || pgn.replace(/^\[.*\]\s*$/gm, "").replace(/\{[^}]*\}/g, " ").replace(/\([^)]*\)/g, " ");
-      const sans = body.split(/\s+/).filter((w) => w && !/^\d+\.+$/.test(w) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(w)).slice(0, 30);
-      const c = new Chess(), fens = [c.fen()];
-      for (const s of sans) { if (!c.move(s)) break; fens.push(c.fen()); }
-      const o = KBOpenings.find(fens);
-      return o ? o.name.split(":")[0] : "";
-    } catch { return ""; }
-  }
   function compact(g, u) {
     const isW = (g.white.username || "").toLowerCase() === u.toLowerCase();
     const me = isW ? g.white : g.black, opp = isW ? g.black : g.white;
     if (me.result === "aborted" || opp.result === "aborted") return null;
     const res = me.result === "win" ? "w" : DRAWS.includes(me.result) ? "d" : "l";
     const how = res === "w" ? opp.result : me.result;
+    const url = String(g.url), id = url.split("/").pop(), known = HIST[id];
     const slug = (/\[ECOUrl "([^"]+)"\]/.exec(g.pgn || "") || [])[1];
-    let op = openingOf(g.pgn);
+    let op = (known && known.ov && known.op) || KBOpenings.family(g.pgn); // looked up once per game
     if (!op && slug) {
       const words = slug.split("/").pop().split("-");
       const cut = words.findIndex((w) => /\d/.test(w));
@@ -142,9 +138,8 @@
       op = w.join(" ");
     }
     const mv = Math.max(0, ...[...(g.pgn || "").matchAll(/\b(\d+)\.(?=\s)/g)].map((m) => +m[1]));
-    const url = String(g.url);
     return {
-      u: u, id: url.split("/").pop(), k: url.includes("/daily/") ? "daily" : "live", t: g.end_time, tc: g.time_class, r: g.rules,
+      u: u, id, k: url.includes("/daily/") ? "daily" : "live", t: g.end_time, tc: g.time_class, r: g.rules,
       c: isW ? "w" : "b", me: me.rating, opp: opp.username, oR: opp.rating, res, how,
       acc: g.accuracies ? [isW ? g.accuracies.white : g.accuracies.black, isW ? g.accuracies.black : g.accuracies.white] : null, op, mv, ov: 1,
     };
@@ -169,10 +164,9 @@
   async function syncChess(force) {
     const u = user();
     setSync(t("Loading profile …"));
-    const [player, stats] = await Promise.all([api(`/player/${enc(u)}`), api(`/player/${enc(u)}/stats`)]);
+    const [player, stats, arc] = await Promise.all([api(`/player/${enc(u)}`), api(`/player/${enc(u)}/stats`), api(`/player/${enc(u)}/games/archives`)]);
     if (!player) throw new Error(t("Account “{u}” not found", { u }));
     PROFILE = { username: player.username || u, player, stats, fetchedAt: Date.now() };
-    const arc = await api(`/player/${enc(u)}/games/archives`);
     let urls = (arc && arc.archives) || [];
     if (SET.historyMonths > 0) urls = urls.slice(-SET.historyMonths);
     const months = SYNC.months || {};
@@ -235,7 +229,7 @@
       u, s: "li", id: g.id, k: "lichess", t: Math.round((g.lastMoveAt || g.createdAt) / 1000), tc: LI_SPEED[g.speed] || g.speed,
       r: g.variant === "standard" ? "chess" : g.variant, c: isW ? "w" : "b", me: me.rating, opp: liName(opp), oR: opp.rating, res, how,
       acc: mine != null ? [mine, theirs != null ? theirs : null] : null,
-      op: openingOf("", sans) || (g.opening && g.opening.name ? g.opening.name.split(":")[0] : ""), mv: Math.ceil(sans.split(" ").filter(Boolean).length / 2), ov: 1,
+      op: (HIST[g.id] && HIST[g.id].ov && HIST[g.id].op) || KBOpenings.family("", sans) || (g.opening && g.opening.name ? g.opening.name.split(":")[0] : ""), mv: Math.ceil(sans.split(" ").filter(Boolean).length / 2), ov: 1,
     };
   }
   async function liJson(url) {
@@ -244,13 +238,15 @@
     if (!r.ok) throw new Error(t("Lichess answered with error {n}", { n: r.status }));
     return r.json();
   }
+  const liProfile = (p, name) => ({ username: p.username || name, perfs: p.perfs || {}, count: p.count || {}, createdAt: p.createdAt, title: p.title || "", fetchedAt: Date.now() });
+  const LI_PERFS = [["bullet", "bullet"], ["blitz", "blitz"], ["rapid", "rapid"], ["classical", "classical"], ["correspondence", "daily"]]; // Lichess's name, ours
   // Games come as a stream, one JSON line per game, newest first; only the games since the last sync are asked for
   async function syncLichess(force) {
     const u = liUser(), key = lc(u);
     setSync(t("Loading Lichess profile …"));
     const p = await liJson(`https://lichess.org/api/user/${encodeURIComponent(u)}`);
     if (!p || p.disabled) throw new Error(t("Lichess account “{u}” not found", { u }));
-    LIPROFILE = { username: p.username || u, perfs: p.perfs || {}, count: p.count || {}, createdAt: p.createdAt, title: p.title || "", flair: p.flair || "", fetchedAt: Date.now() };
+    LIPROFILE = liProfile(p, u);
     const done = (SYNC.liSince = SYNC.liSince || {});
     const floor = SET.historyMonths > 0 ? Date.now() - SET.historyMonths * 30.44 * 864e5 : 0;
     const since = !force && done[key] ? Math.max(floor, done[key] - 6 * 3600e3) : floor; // a few hours back: games still running at the last sync
@@ -386,69 +382,122 @@
   }
 
   // ---------- Übersicht ----------
+  // Two columns without gaps: every widget moves up right below the one before it in its column, instead of waiting for the
+  // taller neighbour. Rows of the grid are 1 px here, each widget gets its first row and its height. While customising the
+  // columns are chosen by the heights without the edit bars, so every widget stands where it will stand afterwards.
+  const GAP = 16;
+  function packGrid(grid) {
+    const kids = [...grid.children].filter((k) => !k.classList.contains("lifted"));
+    grid.classList.remove("packed"); kids.forEach((k) => { k.style.gridRow = k.style.gridColumn = ""; });
+    if (!grid.offsetWidth || getComputedStyle(grid).gridTemplateColumns.split(" ").length < 2) return;
+    grid.classList.add("measure");
+    const items = kids.map((el) => {
+      const body = el.querySelector(":scope > .w-body"), real = el.offsetHeight;
+      return { el, real, h: +el.dataset.h || (body ? body.offsetHeight : real), full: el.classList.contains("full"), w: el.classList.contains("w") || el.classList.contains("w-hole") };
+    }).filter((it) => it.real);
+    grid.classList.remove("measure");
+    // 1. which column, in which order
+    const seq = [], y = [0, 0], put = (it) => { it.c = y[1] < y[0] ? 1 : 0; y[it.c] += it.h + GAP; it.done = true; seq.push(it); };
+    items.forEach((it, i) => {
+      if (it.done) return;
+      if (!it.full) return put(it);
+      // before a wide widget: a later narrow one may fill the hole beside a tall one (never across the row with the filters)
+      if (it.w) for (let k = i + 1; k < items.length && (items[k].w || !items[k].full); k++) if (!items[k].full && !items[k].done && items[k].h <= Math.abs(y[0] - y[1]) + 40) put(items[k]);
+      y[0] = y[1] = 0; seq.push(it);
+    });
+    // 2. the rows; both columns end on the same line before a wide widget and at the end
+    const at = [0, 0], last = [null, null];
+    const level = () => { const c = at[0] < at[1] ? 0 : 1; if (last[c]) last[c].end = at[1 - c] - GAP; at[c] = at[1 - c]; last[0] = last[1] = null; };
+    for (const it of seq) {
+      if (it.full) level();
+      const c = it.full ? 0 : it.c;
+      it.y = at[c]; it.end = it.y + it.real;
+      at[c] = it.end + GAP; last[c] = it;
+      if (it.full) { at[1] = at[0]; last[0] = null; }
+    }
+    level();
+    for (const it of seq) { it.el.style.gridRow = `${it.y + 1} / ${it.end + 1}`; if (!it.full) it.el.style.gridColumn = String(it.c + 1); }
+    grid.classList.add("packed");
+  }
+  const packGrids = () => document.querySelectorAll(".wgrid").forEach(packGrid);
+  {
+    const main = document.querySelector("main"); let width = 0;
+    // right after a redraw and before it is painted; numbers that count up only change text and do not count
+    new MutationObserver((L) => { if (L.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1))) packGrids(); }).observe(main, { childList: true, subtree: true });
+    new ResizeObserver(() => { if (main.clientWidth !== width) { width = main.clientWidth; packGrids(); } }).observe(main);
+    main.addEventListener("toggle", packGrids, true); main.addEventListener("load", packGrids, true);
+    document.fonts.ready.then(packGrids);
+  }
+  // where the row with period and mode stands: above the first statistic, below what you can do now. Never above the latest
+  // game at the top, nor in the middle of a half-filled row.
+  function barIndex(drawn) {
+    let at = drawn.findIndex((w) => !TODAY.includes(w.id)); if (at < 0) at = drawn.length;
+    while (at > 0 && drawn.slice(0, at).filter((w) => !isWide(w)).length % 2) at--;
+    return !at && drawn[0] && drawn[0].id === "latest" ? 1 : at;
+  }
   function viewOverview() {
     const u = anyUser();
     if (!u) return noAccount();
     if (!PROFILE && !LIPROFILE && !Object.keys(HIST).length) {
-      return `<div class="card empty"><div class="big">⟳</div><h2>${t("Loading data for {u} …", { u: esc(u) })}</h2><p>${user() ? t("The statistics are fetched from chess.com. The first time this takes a moment.") : t("The statistics are fetched from Lichess. The first time this takes a moment.")}</p></div>`;
+      return `<div class="card empty"><div class="big">${KBIcon("refresh", 34)}</div><h2>${t("Loading data for {u} …", { u: esc(u) })}</h2><p>${user() ? t("The statistics are fetched from chess.com. The first time this takes a moment.") : t("The statistics are fetched from Lichess. The first time this takes a moment.")}</p></div>`;
     }
     const W = buildWidgets();
     const order = widgetOrder();
-    // while customising, every widget is shown in its place: the hidden ones greyed out with "Show", so you see what you add
-    const body = order.map((w, i) => {
+    // while customising, the overview looks as it will afterwards; what it does not show (hidden, or nothing to show yet) waits below
+    const shown = (w) => w.on && W[w.id] && W[w.id].html;
+    const drawn = order.filter(shown), rest = customizing ? order.filter((w) => !shown(w)) : [];
+    const at = barIndex(drawn), barAt = drawn[at] && drawn[at].id, bar = `<div class="full" data-wbar>${filterBar()}${customizer(order)}</div>`;
+    const one = (w, i) => {
       const html = W[w.id] && W[w.id].html;
-      if (!customizing) return w.on && html ? `<section class="w${isWide(w) ? " full" : ""}" data-wid="${w.id}">${html}</section>` : "";
+      if (!customizing) return `${w.id === barAt ? bar : ""}<section class="w${isWide(w) ? " full" : ""}${isClear(w) ? " clear" : ""}" data-wid="${w.id}">${html}</section>`;
       const d = WMAP[w.id];
       const inner = html || `<div class="card w-ph"><h2>${t(d.name)}</h2><p class="muted">${t(d.desc)}</p><p class="muted">${t("Nothing to show here yet.")}</p></div>`;
-      return `<section class="w editing${isWide(w) ? " full" : ""}${w.on ? "" : " off"}" data-wid="${w.id}" data-wdrag="${w.id}">
-        <div class="w-edit">${editBar(w, i, order.length)}</div><div class="w-body">${inner}</div></section>`;
-    }).join("");
-    return `${newsCard()}${filterBar()}${customizer(order)}<div class="wgrid${customizing ? " editing" : ""}">${body || `<div class="card empty full"><p>${t("All sections are hidden. Use “Customise” to turn them back on.")}</p></div>`}</div>`;
+      return `${w.id === barAt ? bar : ""}<section class="w editing${isWide(w) ? " full" : ""}${isClear(w) ? " clear" : ""}${w.on ? "" : " off"}" data-wid="${w.id}" data-wdrag="${w.id}"${html ? "" : " data-empty"}>
+        <div class="w-edit">${editBar(w, i, drawn.length)}</div><div class="w-body">${inner}</div></section>`;
+    };
+    const body = drawn.map(one).join("") + (barAt ? "" : bar) + (customizing ? `<div class="full w-low-head${rest.length ? "" : " none"}">${t("Not on the overview")}</div>` + rest.map(one).join("") : "");
+    return `${newsCard()}<div class="wgrid${customizing ? " editing" : ""}">${body}${drawn.length || customizing ? "" : `<div class="card empty full"><p>${t("All sections are hidden. Use “Customise” to turn them back on.")}</p></div>`}</div>`;
   }
   function buildWidgets() {
-    const W = { latest: { html: latestCard() }, favs: { html: favCard() }, profile: { html: profileCard() }, rating: { html: ratingCards() }, goal: { html: goalCard() }, daily: { html: dailyCard() }, ...statsBlock(), ...extraBlock(), ...analysisBlock() };
+    const W = { latest: { html: latestCard() }, favs: { html: favCard() }, profile: { html: profileCard() }, rating: { html: ratingCards() }, goal: { html: goalCard() }, daily: { html: dailyCard() }, focus: { html: focusCard() }, ...statsBlock(), ...extraBlock(), ...analysisBlock() };
     return ownPeriod(W, Object.keys(WOPTS));
   }
-  // What is new in 2.0, for those who used Rechess before (new users get the tour). It stays until it is closed with ✕,
-  // so every new feature can be tried in turn; the ones looked at get a tick (SET.newsSeen). Kept in the settings,
-  // so it goes along with the sync.
-  const NEWS = "2.0";
+  // One line about what is new, for those who used Rechess before (new users get the tour). It stays until it is closed;
+  // that is kept in the settings, so it goes along with the sync.
+  const NEWS = "2.2";
   function newsCard() {
     if (REAL || customizing || SET.news === NEWS || !SET.tourDone) return "";
-    const items = [
-      ["sync", t("Sync between devices"), t("Your settings on every computer and browser, encrypted on your device.")],
-      ["custom", t("An overview you shape"), t("Drag widgets where you want them, give each its own period and settings.")],
-      ["favs", t("Favourite games"), t("Star a game to find it again in a click.")],
-      ["file", t("Settings as a file"), t("Export everything and import it anywhere.")],
-    ];
-    return `<section class="card news" aria-labelledby="newsH"><div class="news-num" aria-hidden="true">2.0</div>
-      <div class="news-copy"><small class="muted">${t("New in Rechess")}</small><h2 id="newsH">${t("Your Rechess, the same everywhere.")}</h2>
-      <ul class="news-list">${items.map(([k, h, p]) => { const seen = Array.isArray(SET.newsSeen) && SET.newsSeen.includes(k); return `<li class="${seen ? "seen" : ""}"><button data-news="${k}"><b>${h}${seen ? ` <span class="news-tick" aria-label="${t("looked at")}">✓</span>` : ""}</b><span>${p}</span></button></li>`; }).join("")}</ul></div>
-      <button class="news-x" data-news="close" aria-label="${t("Close")}" title="${t("Close")}">✕</button></section>`;
+    return `<section class="news" aria-label="${t("New in Rechess")}"><b>${t("New")}</b><span>${t("Livelier board, one page for all exercises, and a search for everything: Ctrl + K.")}</span>
+      <button class="btn sm" data-news="find">${KBIcon("search", 15)}${t("Try the search")}</button><button class="ic-btn" data-news="close" aria-label="${t("Close")}" title="${t("Close")}">${KBIcon("close", 16)}</button></section>`;
   }
   function bindNews() {
     document.querySelectorAll("[data-news]").forEach((b) => (b.onclick = () => {
-      const k = b.dataset.news;
-      if (k === "close") SET.news = NEWS; // only ✕ closes the card for good
-      else SET.newsSeen = [...new Set([...(Array.isArray(SET.newsSeen) ? SET.newsSeen : []), k])].slice(0, 10);
-      saveSet();
-      if (k === "sync") location.hash = "#settings/sync";
-      else if (k === "favs") location.hash = "#games/favs";
-      else if (k === "file") location.hash = "#settings/sync";
-      else if (k === "custom") { customizing = true; route(); scrollTo(0, 0); }
-      else { const c = b.closest(".news"); if (c) { if (REDUCED) c.remove(); else c.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 180 }).finished.then(() => c.remove(), () => c.remove()); } }
+      if (b.dataset.news === "find") return openFind();
+      SET.news = NEWS; saveSet();
+      const c = b.closest(".news"); if (REDUCED()) c.remove(); else c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180 }).finished.then(() => c.remove(), () => c.remove());
     }));
+  }
+  // Where most of your mistakes happen, with the costliest one that is still open
+  function focusCard() {
+    const L = TRAINING.mistakes(); if (!L.length) return "";
+    const open = L.filter((m) => !TRAINING.solved(TRAINING.keyOf(m))), m = open[0] || L[0];
+    const part = (x) => { const men = x.fen.split(" ")[0].replace(/[^nbrq]/gi, "").split("").reduce((a, ch) => a + { n: 3, b: 3, r: 5, q: 9 }[ch.toLowerCase()], 0); return x.p <= 20 ? "o" : men <= 24 ? "e" : "m"; };
+    const n = { o: 0, m: 0, e: 0 }; L.forEach((x) => n[part(x)]++);
+    const k = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+    return `<div class="card focus"><h2>${t("Your most frequent mistake")}</h2><div class="focus-in"><div class="focus-b">${boardSvg(m.fen, m.color === "b")}</div><div>
+      <p><b>${{ o: t("Most often in the opening"), m: t("Most often in the middlegame"), e: t("Most often in the endgame") }[k]}</b><br>${t("{a} of {b} mistakes", { a: n[k], b: L.length })}</p>
+      <button class="btn primary" data-focus>${open.length ? t(open.length === 1 ? "Train {n} open mistake" : "Train {n} open mistakes", { n: open.length }) : t("Train again")}</button></div></div></div>`;
   }
   const dailyCard = () => `<div class="card"><h2>${t("Daily puzzle")}</h2>${TRAINING.dailyTile()}</div>`;
   // The newest game with a one-click analysis button
-  function latestCard() {
+  function latestCard(who) { // who: the page of another player
     const g = hist().slice().sort((a, b) => b.t - a.t)[0];
     if (!g) return "";
-    const done = !!GAMES[g.id], res = { w: t("Win"), l: t("Loss"), d: t("Draw") }[g.res];
-    return `<div class="card latest"><div><small class="muted">${t("Your latest game")}</small>
-      <div class="latest-main"><span class="pill ${g.res}">${res}</span><b>${t("vs {opp}", { opp: esc(g.opp) })}</b> <span class="muted">(${g.oR || "?"})</span></div>
+    const done = !!GAMES[g.id];
+    return `<div class="card latest"><div class="latest-txt"><small class="muted">${who ? t("Latest game of {name}", { name: esc(who) }) : t("Your latest game")}</small>
+      <div class="latest-main"><span class="pill ${g.res}">${resWord(g.res)}</span><b>${t("vs {opp}", { opp: esc(g.opp) })}</b> <span class="muted">(${g.oR || "?"})</span></div>
       <div class="muted">${new Date(g.t * 1000).toLocaleString(KB_I18N.locale(), { dateStyle: "medium", timeStyle: "short" })} · ${MODES[g.tc] || g.tc} · ${g.c === "w" ? t("White") : t("Black")}</div></div>
-      ${isLi(g) && !window.KB_WEB ? `<a class="btn primary" target="_blank" rel="noopener" href="${glink(g)}">${t("Open on Lichess")} ↗</a>` : `<a class="btn primary" ${TARGET} href="${glink(g)}">${done ? t("View analysis") : t("Analyse now")}</a>`}</div>`;
+      ${who ? "" : `<a class="btn" href="#training/board">${KBIcon("board", 17)}${t("Analysis board")}</a>`}${isLi(g) && !window.KB_WEB ? `<a class="btn primary" target="_blank" rel="noopener" href="${glink(g)}">${t("Open on Lichess")} ${KBIcon("ext", 15)}</a>` : `<a class="btn primary" ${TARGET} href="${glink(g)}">${done ? t("View analysis") : t("Analyse now")}</a>`}</div>`;
   }
   // ---------- Favourites: games marked with a star, kept in the settings (so they go along in a settings export) ----------
   const favs = () => (SET.favs && typeof SET.favs === "object" ? SET.favs : {});
@@ -459,14 +508,14 @@
     SET.favs = f; saveSet();
     return !!f[id];
   }
-  const favBtn = (g) => (REAL ? "" : `<button class="fav${isFav(g.id) ? " on" : ""}" data-fav="${esc(g.id)}" aria-pressed="${isFav(g.id)}" title="${esc(isFav(g.id) ? t("Remove from favourites") : t("Mark as favourite"))}" aria-label="${esc(t("Favourite"))}">${isFav(g.id) ? "★" : "☆"}</button>`);
+  const favBtn = (g) => (REAL ? "" : `<button class="fav${isFav(g.id) ? " on" : ""}" data-fav="${esc(g.id)}" aria-pressed="${isFav(g.id)}" title="${esc(isFav(g.id) ? t("Remove from favourites") : t("Mark as favourite"))}" aria-label="${esc(t("Favourite"))}">${KBIcon(isFav(g.id) ? "starOn" : "star", 18)}</button>`);
   // a star clicked anywhere: the other stars of that game follow, and lists of favourites are drawn again
   function bindFavs(root, redraw) {
     (root || document).querySelectorAll("[data-fav]").forEach((b) => (b.onclick = (e) => {
       e.preventDefault(); e.stopPropagation();
       const on = toggleFav(b.dataset.fav);
       document.querySelectorAll(`[data-fav="${CSS.escape(b.dataset.fav)}"]`).forEach((x) => {
-        x.classList.toggle("on", on); x.textContent = on ? "★" : "☆"; x.setAttribute("aria-pressed", String(on));
+        x.classList.toggle("on", on); x.innerHTML = KBIcon(on ? "starOn" : "star", 18); x.setAttribute("aria-pressed", String(on));
         x.title = on ? t("Remove from favourites") : t("Mark as favourite");
       });
       toast(on ? t("Added to favourites") : t("Removed from favourites"));
@@ -476,10 +525,9 @@
   function favCard() {
     const F = favs(), L = hist().filter((g) => F[g.id]).sort((a, b) => F[b.id] - F[a.id]);
     if (!L.length) return "";
-    const res = { w: t("Win"), l: t("Loss"), d: t("Draw") };
     const n = wopt("favs").n;
     return `<div class="card"><h2>${t("Favourite games")}</h2><ul class="fav-list">${L.slice(0, n).map((g) => `<li>${favBtn(g)}
-      <a ${TARGET} href="${glink(g)}"><span class="pill ${g.res}">${res[g.res]}</span> <b>${esc(g.opp)}</b> <span class="muted">(${g.oR || "?"}) · ${new Date(g.t * 1000).toLocaleDateString(KB_I18N.locale())} · ${MODES[g.tc] || g.tc}</span></a></li>`).join("")}</ul>
+      <a ${TARGET} href="${glink(g)}"><span class="pill ${g.res}">${resWord(g.res)}</span> <b>${esc(g.opp)}</b> <span class="muted">(${g.oR || "?"}) · ${new Date(g.t * 1000).toLocaleDateString(KB_I18N.locale())} · ${MODES[g.tc] || g.tc}</span></a></li>`).join("")}</ul>
       ${L.length > n ? `<a class="btn sm" href="#games/favs">${t("All {n} favourites", { n: L.length })}</a>` : ""}</div>`;
   }
   function noAccount() {
@@ -498,7 +546,7 @@
     return `<div class="card profile"><span class="li-mark" aria-hidden="true">♞</span>
       <div><h2 style="margin:0;font-size:20px">${LIPROFILE.title ? `<span class="title-badge">${esc(LIPROFILE.title)}</span> ` : ""}${esc(LIPROFILE.username)} <span class="src-tag">Lichess</span></h2>
       <div class="muted">${since ? t("Member since {date}", { date: since }) : ""}${LIPROFILE.count && LIPROFILE.count.all != null ? " · " + t("{n} games", { n: LIPROFILE.count.all }) : ""}</div></div>
-      <a class="btn sm" style="margin-left:auto" target="_blank" rel="noopener" href="https://lichess.org/@/${esc(LIPROFILE.username)}">${t("Profile")} ↗</a></div>`;
+      <a class="btn sm" style="margin-left:auto" target="_blank" rel="noopener" href="https://lichess.org/@/${esc(LIPROFILE.username)}">${t("Profile")} ${KBIcon("ext", 14)}</a></div>`;
   }
   function chessProfileCard() {
     if (!PROFILE) return "";
@@ -507,14 +555,14 @@
     return `<div class="card profile"><img src="${esc(p.avatar || (ACCOUNT && ACCOUNT.avatar) || "")}" alt="">
       <div><h2 style="margin:0;font-size:20px">${p.title ? `<span class="title-badge">${esc(p.title)}</span> ` : ""}${esc(PROFILE.username)}${both() ? ` <span class="src-tag">chess.com</span>` : ""}</h2>
       <div class="muted">${p.name ? esc(p.name) + " · " : ""}${joined ? t("Member since {date}", { date: joined }) : ""}${p.followers != null ? " · " + t("{n} followers", { n: p.followers }) : ""}</div></div>
-      <a class="btn sm" style="margin-left:auto" target="_blank" rel="noopener" href="https://www.chess.com/member/${esc(PROFILE.username)}">${t("Profile")} ↗</a></div>`;
+      <a class="btn sm" style="margin-left:auto" target="_blank" rel="noopener" href="https://www.chess.com/member/${esc(PROFILE.username)}">${t("Profile")} ${KBIcon("ext", 14)}</a></div>`;
   }
   function filterBar() {
-    const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("")}</select>`;
-    return `<div class="filters"><span class="muted">${t("Period")}</span>${sel("fPeriod", [["30", t("30 days")], ["90", t("90 days")], ["365", t("12 months")], ["all", t("All time")]], filt.period)}
-      <span class="muted">${t("Mode")}</span>${sel("fMode", [["all", t("All")], ...Object.entries(MODES)], filt.mode)}
-      ${both() ? `<span class="muted">${t("Source")}</span>${sel("fSrc", [["all", t("chess.com + Lichess")], ["cc", "chess.com"], ["li", "Lichess"]], SET.source)}` : ""}
-      <span class="muted" style="margin-left:auto">${t("{n} games in history", { n: hist().length })}</span>${REAL ? "" : `<button class="btn sm" id="custBtn">${t("Customise")}</button>`}</div>`;
+    const sel = (id, opts, cur, label) => `<select id="${id}" aria-label="${label}">${opts.map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    return `<div class="filters"><span class="muted">${t("Period")}</span>${sel("fPeriod", [["30", t("30 days")], ["90", t("90 days")], ["365", t("12 months")], ["all", t("All time")]], filt.period, t("Period"))}
+      <span class="muted">${t("Mode")}</span>${sel("fMode", [["all", t("All")], ...Object.entries(MODES)], filt.mode, t("Mode"))}
+      ${both() ? `<span class="muted">${t("Source")}</span>${sel("fSrc", [["all", t("chess.com + Lichess")], ["cc", "chess.com"], ["li", "Lichess"]], SET.source, t("Source"))}` : ""}
+      <span class="muted" style="margin-left:auto">${t("{n} games in history", { n: hist().length })}</span>${REAL ? "" : `<button class="btn sm" id="custBtn" aria-pressed="${customizing}">${customizing ? t("Done") : t("Customise")}</button>`}</div>`;
   }
   function ratingCards() {
     const st = (PROFILE && PROFILE.stats) || {};
@@ -535,11 +583,11 @@
     }).join("") : "";
     if (showLi() && LIPROFILE) {
       // Lichess gives no win/loss record per mode: the counts come from the loaded history
-      cards += [["bullet", "bullet"], ["blitz", "blitz"], ["rapid", "rapid"], ["classical", "classical"], ["correspondence", "daily"]].map(([pk, k]) => {
+      cards += LI_PERFS.map(([pk, k]) => {
         const pf = LIPROFILE.perfs[pk];
         if (!pf || !pf.games || pf.prov) return "";
         const L = Object.values(HIST).filter((g) => mineH(g) && isLi(g) && g.tc === k && g.r === "chess");
-        const rec = { win: L.filter((g) => g.res === "w").length, draw: L.filter((g) => g.res === "d").length, loss: L.filter((g) => g.res === "l").length };
+        const r = wdl(L), rec = { win: r.W, draw: r.D, loss: r.L };
         return card(MODES[k] || k, pf.rating, true, k, null, rec);
       }).join("");
     }
@@ -549,7 +597,7 @@
   }
   function statsBlock(list = filtered()) {
     if (!list.length) return { kpis: { full: 1, html: `<div class="card empty"><p>${filt.mode === "all" ? t("No games in this period.") : t("No games in this period / mode.")}</p></div>` } };
-    const W = list.filter((g) => g.res === "w").length, D = list.filter((g) => g.res === "d").length, L = list.filter((g) => g.res === "l").length;
+    const { W, D, L } = wdl(list);
     const asW = list.filter((g) => g.c === "w"), asB = list.filter((g) => g.c === "b");
     const accs = list.map(accOf).filter((v) => v != null);
     const modeCounts = {}; list.forEach((g) => (modeCounts[g.tc] = (modeCounts[g.tc] || 0) + 1));
@@ -595,11 +643,12 @@
   // the order, on/off and width a new overview starts with (and "Reset" goes back to)
   const WIDGETS = [
     { id: "latest", name: "Latest game", desc: "Your newest game with a button to analyse it.", full: 1 },
+    { id: "daily", name: "Daily puzzle", desc: "Today's puzzle from the training." },
+    { id: "focus", name: "Your most frequent mistake", desc: "Where your mistakes happen, with a button to practise them." },
+    { id: "form", name: "Recent form", desc: "Your last ten games at a glance and your streaks." },
+    { id: "goal", name: "Rating goal", desc: "Set a target rating and follow your progress." },
     { id: "rating", name: "Ratings", desc: "Current rating per mode, its change and your record.", full: 1 },
     { id: "kpis", name: "Key figures", desc: "Games, win rate, accuracy and game length.", full: 1 },
-    { id: "daily", name: "Daily puzzle", desc: "Today's puzzle from the training." },
-    { id: "goal", name: "Rating goal", desc: "Set a target rating and follow your progress." },
-    { id: "form", name: "Recent form", desc: "Your last ten games at a glance and your streaks." },
     { id: "trend", name: "Rating history", desc: "How your rating developed in the period." },
     { id: "opponents", name: "Stronger and weaker opponents", desc: "How you score against higher and lower rated players." },
     { id: "accTrend", name: "Accuracy trend", desc: "The accuracy of your reviewed games over time." },
@@ -617,6 +666,10 @@
     { id: "endings", name: "How games end", desc: "Checkmate, resignation, time – how you win and lose." },
     { id: "profile", name: "Profile", desc: "Your chess.com and Lichess profile.", full: 1 },
   ];
+  const LOOKS = ["panel", "clear"]; // the widgets' surface: filled or see-through; for all (SET.widgetLook), a widget may differ (w.look)
+  const LOOK_NAME = (l) => (l === "clear" ? t("Transparent") : t("Filled"));
+  const isClear = (w) => (w.look || SET.widgetLook) === "clear";
+  const TODAY = ["latest", "daily", "focus", "favs", "profile"]; // what does not depend on period and mode
   const WMAP = Object.fromEntries(WIDGETS.map((w) => [w.id, w]));
   // Settings of single widgets: [key, label, choices [value, label], default]. "period" is the widget's own period,
   // "" follows the filter above the overview.
@@ -641,9 +694,11 @@
   }
   // the widgets with their own period are drawn from their own list of games, with a small label for the period
   function ownPeriod(W, ids) {
+    const blocks = new Map(); // several widgets may share a period
     ids.forEach((id) => {
       const p = wopt(id).period; if (!p) return;
-      const list = filtered(p), b = list.length ? { ...statsBlock(list), ...extraBlock(list) } : {};
+      if (!blocks.has(p)) { const list = filtered(p); blocks.set(p, list.length ? { ...statsBlock(list), ...extraBlock(list) } : {}); }
+      const b = blocks.get(p);
       const label = PERIOD()[2].find(([v]) => v === p)[1], tag = ` <span class="src-tag" title="${esc(t("Own period of this widget"))}">${esc(label)}</span>`;
       const html = b[id] && b[id].html;
       W[id] = { html: html ? (html.includes("</h2>") ? html.replace("</h2>", tag + "</h2>") : `<div class="w-tag">${tag}</div>${html}`) : `<div class="card"><h2>${t(WMAP[id].name)}${tag}</h2><p class="muted">${t("No games in this period.")}</p></div>` };
@@ -663,18 +718,18 @@
   function editBar(w, i, n) {
     const d = WMAP[w.id];
     const ctl = w.on
-      ? `${d.full ? "" : `<button class="btn sm" data-wsize="${w.id}" title="${isWide(w) ? t("Make narrow") : t("Make wide")}">${isWide(w) ? t("Narrow") : t("Wide")}</button>`}<button class="btn sm w-x" data-whide="${w.id}" title="${t("Hide")}" aria-label="${t("Hide")}">✕</button>`
+      ? `${d.full ? "" : `<button class="btn sm" data-wsize="${w.id}" title="${isWide(w) ? t("Make narrow") : t("Make wide")}">${isWide(w) ? t("Narrow") : t("Wide")}</button>`}<button class="btn sm w-x" data-whide="${w.id}" title="${t("Hide")}" aria-label="${t("Hide")}">${KBIcon("close", 14)}</button>`
       : `<button class="btn sm primary" data-wshow="${w.id}">+ ${t("Show")}</button>`;
-    const opt = WOPTS[w.id] && w.on ? `<button class="btn sm w-x" data-wopt="${w.id}" title="${t("Widget settings")}" aria-label="${t("Widget settings")}" aria-expanded="false">⚙</button>` : "";
+    const opt = w.on ? `<button class="btn sm w-x" data-wopt="${w.id}" title="${t("Widget settings")}" aria-label="${t("Widget settings")}" aria-expanded="false">${KBIcon("gear", 15)}</button>` : "";
     return `<span class="grip" aria-hidden="true">⠿</span><b>${t(d.name)}</b>${w.on ? "" : `<span class="w-off">${t("hidden")}</span>`}${opt}
-      <span class="mv"><button class="icon" data-wmove="${w.id}:-1" ${i === 0 ? "disabled" : ""} aria-label="${t("Move up")}">↑</button><button class="icon" data-wmove="${w.id}:1" ${i === n - 1 ? "disabled" : ""} aria-label="${t("Move down")}">↓</button></span>${ctl}`;
+      <span class="mv"><button class="icon" data-wmove="${w.id}:-1" ${i === 0 ? "disabled" : ""} aria-label="${t("Move up")}">${KBIcon("up", 16)}</button><button class="icon" data-wmove="${w.id}:1" ${i === n - 1 ? "disabled" : ""} aria-label="${t("Move down")}">${KBIcon("down", 16)}</button></span>${ctl}`;
   }
   // the bar above the widgets while customising; the widgets themselves carry their buttons
   function customizer(order) {
     if (!customizing) return "";
     const n = order.filter((w) => w.on).length;
-    return `<div class="card custom cust-bar"><div class="custom-head"><div><h2>${t("Customise overview")}</h2><p>${t("Drag a widget to move it. Hidden widgets stay greyed out in their place: “Show” brings one back, “Hide” takes one away.")}</p></div>
-      <div class="custom-btns"><span class="muted">${t("{n} of {m} shown", { n, m: order.length })}</span><button class="btn sm" id="custAll">${t("Show all")}</button><button class="btn sm danger" id="custReset">${t("Reset")}</button><button class="btn sm primary" id="custDone">${t("Done")}</button></div></div></div>`;
+    return `<div class="card custom cust-bar"><div class="custom-head"><div><h2>${t("Customise overview")}</h2><p>${t("Drag a widget to move it. Hidden widgets wait at the bottom: “Show” brings one back, “Hide” takes one away.")}</p></div>
+      <div class="custom-btns"><span class="muted">${t("{n} of {m} shown", { n, m: order.length })}</span><span class="muted">${t("Surface")}</span><div class="seg sm" id="custLook" role="group" aria-label="${t("Surface")}">${LOOKS.map((l) => `<button data-look="${l}" class="${(SET.widgetLook || "panel") === l ? "on" : ""}" aria-pressed="${(SET.widgetLook || "panel") === l}">${LOOK_NAME(l)}</button>`).join("")}</div><button class="btn sm" id="custAll">${t("Show all")}</button><button class="btn sm danger" id="custReset">${t("Reset")}</button></div></div></div>`;
   }
 
   // ---------- Weitere Widgets ----------
@@ -741,7 +796,7 @@
   function ratingChoices() {
     const out = [], st = (PROFILE && PROFILE.stats) || {};
     if (user()) Object.entries(MODES).forEach(([k, name]) => { const s = st["chess_" + k]; if (s && s.last) out.push({ key: "cc:" + k, name: name + (liUser() ? " · chess.com" : ""), r: s.last.rating }); });
-    if (liUser() && LIPROFILE) [["bullet", "bullet"], ["blitz", "blitz"], ["rapid", "rapid"], ["classical", "classical"], ["correspondence", "daily"]].forEach(([pk, k]) => { const pf = LIPROFILE.perfs && LIPROFILE.perfs[pk]; if (pf && pf.games && !pf.prov) out.push({ key: "li:" + k, name: (MODES[k] || k) + (user() ? " · Lichess" : ""), r: pf.rating }); });
+    if (liUser() && LIPROFILE) LI_PERFS.forEach(([pk, k]) => { const pf = LIPROFILE.perfs && LIPROFILE.perfs[pk]; if (pf && pf.games && !pf.prov) out.push({ key: "li:" + k, name: (MODES[k] || k) + (user() ? " · Lichess" : ""), r: pf.rating }); });
     return out;
   }
   function goalCard() {
@@ -762,11 +817,15 @@
       <div class="goal-foot"><span class="${done ? "up" : ""}">${done ? t("Goal reached – time for a new one!") : t("{n} points to go", { n: g.r - cur.r })}</span><span class="muted">${t("Started at {r}", { r: g.from })}</span><button class="btn sm" id="goalEdit">${done ? t("New goal") : t("Change")}</button></div></div>`;
   }
   // ---------- Bewegung (nur Einstieg, respektiert „weniger Bewegung“) ----------
-  const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const REDUCED = () => KBBoard.calm(); // the system asks for less motion, or the setting "Reduce animations"
+  // Only when a page comes into view: a redraw of the same page (new games arrived, a filter) shows the numbers at once
+  let animated = "";
   function animate(v) {
-    if (REDUCED) return;
-    const root = $("#view-" + v);
-    root.querySelectorAll(".w, .moment, .card.rate, .card.kpi").forEach((el, i) => { el.style.setProperty("--i", Math.min(i, 14)); el.classList.add("rise"); });
+    const root = $("#view-" + v), page = v === "player" ? v + GUEST.name : v;
+    if (REDUCED() || animated === page) return;
+    const cards = root.querySelectorAll(".w, .moment, .card.rate, .card.kpi");
+    animated = cards.length || root.querySelector(".val") ? page : ""; // still loading: animate once the content is there
+    cards.forEach((el, i) => { el.style.setProperty("--i", Math.min(i, 14)); el.classList.add("rise"); });
     root.querySelectorAll(".val, .range-val").forEach((el) => {
       const m = /^(\d+(?:\.\d+)?)(%?)$/.exec(el.textContent.trim());
       if (!m) return;
@@ -780,40 +839,63 @@
     });
   }
   function bindCustomize() {
-    const cb = $("#custBtn"); if (cb) cb.onclick = () => { customizing = !customizing; route(); };
+    packGrids(); // before anything is measured
+    const cb = $("#custBtn"); if (cb) cb.onclick = () => { // the row with the button stays where it is on the screen
+      const y = cb.getBoundingClientRect().top; customizing = !customizing; route();
+      const nb = $("#custBtn"); if (nb) { scrollBy(0, nb.getBoundingClientRect().top - y); nb.focus({ preventScroll: true }); }
+    };
+    document.querySelectorAll("#custLook button").forEach((b) => (b.onclick = () => {
+      SET.widgetLook = b.dataset.look; saveSet();
+      document.querySelectorAll("#custLook button").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+      const by = Object.fromEntries(widgetOrder().map((w) => [w.id, w]));
+      document.querySelectorAll(".wgrid [data-wdrag]").forEach((e) => e.classList.toggle("clear", isClear(by[e.dataset.wdrag])));
+    }));
     // "Show all" and "Reset" draw the page again (keeping the scroll position); every other change happens in place
     const sv = (order) => { const y = scrollY; SET.widgets = order; saveSet(); route(); scrollTo(0, y); };
     const grid = document.querySelector(".wgrid.editing");
     if (grid) editMode(grid);
     function editMode(grid) {
     const secs = () => [...grid.querySelectorAll(":scope > [data-wdrag]")];
-    // the order as it stands in the page, with the settings of each widget
+    const head = grid.querySelector(".w-low-head"), barEl = grid.querySelector("[data-wbar]");
+    const low = (el) => !!(head.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING), tops = () => secs().filter((e) => !low(e));
+    // a widget goes above or below the line, depending on whether the overview shows it; the row with the filters follows
+    const sort = (el) => {
+      const o = widgetOrder(), w = o.find((x) => x.id === el.dataset.wdrag), down = !w.on || "empty" in el.dataset, idx = (e) => o.findIndex((x) => x.id === e.dataset.wdrag);
+      if (down && !low(el)) grid.append(el);
+      if (!down && low(el)) grid.insertBefore(el, tops().find((e) => idx(e) > idx(el)) || head);
+      const L = tops(), next = L[barIndex(L.map((e) => o[idx(e)]))] || head;
+      if (barEl.nextElementSibling !== next) grid.insertBefore(barEl, next);
+      head.classList.toggle("none", L.length === secs().length);
+    };
+    // the order as it stands in the page, with the settings of each widget; those below the line keep their place in the order
     const save = () => {
       const by = Object.fromEntries(widgetOrder().map((w) => [w.id, w]));
-      SET.widgets = secs().map((el) => by[el.dataset.wdrag]).filter(Boolean); saveSet();
+      const ids = tops().map((el) => el.dataset.wdrag);
+      widgetOrder().forEach((w, i, o) => { if (!ids.includes(w.id)) ids.splice(i ? ids.indexOf(o[i - 1].id) + 1 : 0, 0, w.id); });
+      SET.widgets = ids.map((id) => by[id]); saveSet();
       const n = SET.widgets.filter((w) => w.on).length, c = document.querySelector(".cust-bar .custom-btns .muted");
       if (c) c.textContent = t("{n} of {m} shown", { n, m: SET.widgets.length });
     };
     // a widget's buttons drawn again (after a change, or because it moved to the first or last place)
     const bar = (el) => {
-      const L = secs(), i = L.indexOf(el), w = widgetOrder().find((x) => x.id === el.dataset.wdrag);
+      const L = tops(), i = L.indexOf(el), w = widgetOrder().find((x) => x.id === el.dataset.wdrag);
       el.classList.toggle("off", !w.on); el.classList.toggle("full", isWide(w));
       el.querySelector(".w-edit").innerHTML = editBar(w, i, L.length);
       bindBar(el);
     };
-    const bars = () => secs().forEach((el, i, L) => { const [up, dn] = el.querySelectorAll("[data-wmove]"); up.disabled = i === 0; dn.disabled = i === L.length - 1; });
+    const bars = () => tops().forEach((el, i, L) => { const [up, dn] = el.querySelectorAll("[data-wmove]"); up.disabled = i === 0; dn.disabled = i === L.length - 1; });
     // the other widgets slide to their new places instead of jumping (FLIP)
     const flip = (change, keep) => {
       const L = secs(), before = new Map(L.map((e) => [e, e.getBoundingClientRect()]));
-      change();
-      if (REDUCED) return;
+      change(); packGrid(grid);
+      if (REDUCED()) return;
       L.forEach((e) => {
         if (e === keep) return;
         const a = before.get(e), b = e.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
         if (dx || dy) e.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
       });
     };
-    const upd = (el, f) => { const o = widgetOrder().map((w) => (w.id === el.dataset.wdrag ? f(w) : w)); SET.widgets = o; flip(() => bar(el)); save(); };
+    const upd = (el, f) => { const o = widgetOrder().map((w) => (w.id === el.dataset.wdrag ? f(w) : w)); SET.widgets = o; flip(() => { sort(el); bar(el); }); bars(); save(); };
     // a widget drawn again with its current settings, nothing else on the page changes
     const redraw = (el) => {
       const id = el.dataset.wdrag, d = WMAP[id], W = buildWidgets(), html = W[id] && W[id].html;
@@ -825,10 +907,15 @@
       if (old) { old.remove(); if (btn) btn.setAttribute("aria-expanded", "false"); return; }
       const cur = wopt(id), box = document.createElement("div");
       box.className = "w-opt";
-      box.innerHTML = WOPTS[id]().map(([k, label, ch]) => `<label><span>${esc(label)}</span><select data-k="${k}">${ch.map(([v, l]) => `<option value="${esc(String(v))}" ${String(v) === String(cur[k]) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`).join("");
+      box.innerHTML = (WOPTS[id] ? WOPTS[id]() : []).map(([k, label, ch]) => `<label><span>${esc(label)}</span><select data-k="${k}">${ch.map(([v, l]) => `<option value="${esc(String(v))}" ${String(v) === String(cur[k]) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`).join("") + `<label><span>${t("Surface")}</span><select data-look>${[["", t("Like all widgets")], ...LOOKS.map((l) => [l, LOOK_NAME(l)])].map(([v, l]) => `<option value="${v}" ${v === ((widgetOrder().find((w) => w.id === id) || {}).look || "") ? "selected" : ""}>${l}</option>`).join("")}</select></label>`;
+      box.querySelector("[data-look]").onchange = (e) => {
+        const o = widgetOrder(), w = o.find((x) => x.id === id);
+        if (e.target.value) w.look = e.target.value; else delete w.look;
+        SET.widgets = o; saveSet(); el.classList.toggle("clear", isClear(w));
+      };
       el.querySelector(".w-edit").after(box);
       if (btn) btn.setAttribute("aria-expanded", "true");
-      box.querySelectorAll("select").forEach((sel) => (sel.onchange = () => {
+      box.querySelectorAll("select[data-k]").forEach((sel) => (sel.onchange = () => {
         const o = widgetOrder(), w = o.find((x) => x.id === id), def = WOPTS[id]().find(([k]) => k === sel.dataset.k);
         const v = typeof def[3] === "number" ? +sel.value : sel.value;
         w.opt = { ...(w.opt || {}), [sel.dataset.k]: v };
@@ -846,10 +933,10 @@
       b("[data-wsize]", () => upd(el, (w) => ({ ...w, size: isWide(w) ? "narrow" : "wide" })));
       el.querySelectorAll("[data-wmove]").forEach((x) => (x.onclick = (e) => {
         e.stopPropagation();
-        const dir = +x.dataset.wmove.split(":")[1], L = secs(), i = L.indexOf(el), other = L[i + dir];
+        const dir = +x.dataset.wmove.split(":")[1], L = tops(), i = L.indexOf(el), other = L[i + dir];
         if (!other) return;
-        flip(() => grid.insertBefore(el, dir < 0 ? other : other.nextElementSibling));
-        bars(); save();
+        flip(() => { grid.insertBefore(el, dir < 0 ? other : other.nextElementSibling); save(); sort(el); });
+        bars();
         const nb = el.querySelector(`[data-wmove="${el.dataset.wdrag}:${dir}"]`); if (nb && !nb.disabled) nb.focus();
       }));
     }
@@ -881,9 +968,9 @@
     const move = () => { if (D && D.on) D.el.style.transform = `translate(${D.x - D.x0}px, ${D.y - D.y0}px) scale(1.02)`; };
     const lift = () => {
       const el = D.el, r = el.getBoundingClientRect();
-      D.dx = D.x0 - r.left; D.dy = D.y0 - r.top; D.w = r.width; D.h = r.height; D.left = r.left; D.top = r.top;
+      D.dx = D.x0 - r.left; D.dy = D.y0 - r.top; D.w = r.width; D.h = r.height;
       const hole = document.createElement("div");
-      hole.className = "w-hole" + (el.classList.contains("full") ? " full" : ""); hole.style.height = r.height + "px";
+      hole.className = "w-hole" + (el.classList.contains("full") ? " full" : ""); hole.style.height = r.height + "px"; hole.dataset.h = el.querySelector(".w-body").offsetHeight;
       grid.insertBefore(hole, el); D.hole = hole;
       el.classList.add("lifted");
       Object.assign(el.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
@@ -902,11 +989,16 @@
       window.removeEventListener("touchmove", noScroll);
       document.body.classList.remove("w-dragging");
       const from = d.el.getBoundingClientRect();
-      grid.insertBefore(d.el, d.hole); d.hole.remove();
-      d.el.classList.remove("lifted"); d.el.removeAttribute("style");
+      flip(() => {
+        grid.insertBefore(d.el, d.hole); d.hole.remove();
+        d.el.classList.remove("lifted"); d.el.removeAttribute("style");
+        // dropped below the line: hidden; pulled up from there: shown
+        SET.widgets = widgetOrder().map((w) => (w.id === d.el.dataset.wdrag && !("empty" in d.el.dataset) ? { ...w, on: !low(d.el) } : w));
+        save(); sort(d.el); bar(d.el);
+      }, d.el);
       const to = d.el.getBoundingClientRect();
-      if (!REDUCED) d.el.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(1.02)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
-      bars(); save();
+      if (!REDUCED()) d.el.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(1.02)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
+      bars();
     };
     function onMove(e) {
       if (!D) return;
@@ -933,7 +1025,6 @@
       };
     });
     }
-    const done = $("#custDone"); if (done) done.onclick = () => { customizing = false; route(); };
     const all = $("#custAll"); if (all) all.onclick = () => sv(widgetOrder().map((w) => ({ ...w, on: true })));
     const rs = $("#custReset"); if (rs) rs.onclick = () => sv(undefined);
     // rating goal
@@ -1016,6 +1107,7 @@
   }
   const MONTHS = {}; // monthly archives already loaded in this session
   // Analyses one game of the history and saves it (pgn: when already loaded)
+  const engineCfg = (workers) => ({ workers, model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
   async function analyseOne(h, engine, cache, onProgress, isCancelled, pgn) {
     if (!pgn && isLi(h)) pgn = await liPgn(h.id);
     else if (!pgn) { const g = (await monthArchive(user(), h.t, MONTHS)).find((x) => String(x.url).endsWith("/" + h.id)); pgn = g && g.pgn; }
@@ -1032,7 +1124,7 @@
     batch = { running: true, progress: 0, text: t("Starting engine …"), cancel: false };
     refreshAnalysis();
     // "Maximum speed" is for this run only: all cores instead of the chosen preset
-    const cfg = { workers: SET.batchMax ? Math.max(2, CORES) : (PRESETS[SET.preset] || PRESETS.balanced).workers, model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive };
+    const cfg = engineCfg(SET.batchMax ? Math.max(2, CORES) : (PRESETS[SET.preset] || PRESETS.balanced).workers);
     let engine = null, failed = "";
     const store = await chrome.storage.local.get("fgr-poscache");
     const cache = store["fgr-poscache"] || {};
@@ -1157,18 +1249,15 @@
       for (const k of ["rapid", "blitz", "daily", "bullet"]) { const x = s["chess_" + k]; if (x && x.last && x.last.rating) return x.last.rating; }
       const h = Object.values(HIST).filter(mineH).sort((a, b) => b.t - a.t)[0]; return h ? h.me : 0;
     },
-    maia: () => SET.maia !== false,
     storage: { get: async () => (await chrome.storage.local.get("train")).train, set: (v) => chrome.storage.local.set({ train: v }) },
-    go: (sub) => goTraining(sub),
-    noMistakes: () => `<div style="max-width:360px;margin:12px auto 0">${batchPanel()}</div>`,
+    games: () => Object.values(HIST).filter(mineH), go: (sub) => goTraining(sub),
     background: {
       pending: () => (batch && batch.running ? 0 : todoIds().filter((id) => !BG_FAILED.has(id)).length),
-      start: async () => {},
       async next(onProgress, isCancelled) {
         const id = todoIds().find((x) => !BG_FAILED.has(x)), h = id && HIST[id];
         if (!h) return null;
         onProgress(0, h.opp);
-        if (!bgEngine) bgEngine = await FGRCore.openEngine({ workers: PRESETS.eco.workers, model: SET.model, quick: SET.quick, quickDepth: SET.quickDepth, decisive: SET.decisive });
+        if (!bgEngine) bgEngine = await FGRCore.openEngine(engineCfg(PRESETS.eco.workers));
         const cache = (await chrome.storage.local.get("fgr-poscache"))["fgr-poscache"] || {};
         try { await analyseOne(h, bgEngine, cache, (p) => onProgress(p, h.opp), isCancelled); }
         catch (e) { if (isCancelled()) throw e; BG_FAILED.add(id); if (/^engine:/.test(e.message)) throw e; } // an unreadable game is skipped
@@ -1240,7 +1329,7 @@
           const p = await liJson(`https://lichess.org/api/user/${encodeURIComponent(g.name)}`);
           if (!p || p.disabled) throw new Error(t("Lichess account “{u}” not found", { u: g.name }));
           g.name = p.username || g.name; addRecent("li", g.name);
-          g.liprofile = { username: g.name, perfs: p.perfs || {}, count: p.count || {}, createdAt: p.createdAt, title: p.title || "", flair: p.flair || "", fetchedAt: Date.now() };
+          g.liprofile = liProfile(p, g.name);
           paint();
         }
         // Lichess sends a game stream at roughly 20 games a second: read it as it comes and redraw now and then,
@@ -1272,24 +1361,27 @@
     g.loading = false;
     paint();
   }
+  let guestOpen = false; // the statistics of other players are folded: most visits are about their games
   function viewPlayer() {
     const g = GUEST, site = g.src === "li" ? "Lichess" : "chess.com";
     const head = `<div class="card guest-head"><div><small class="muted">${t("You are looking at another player. Nothing of it is saved to your account.")}</small>
       <h2>${esc(g.name)} <span class="src-tag">${site}</span></h2></div><a class="btn" href="#overview">${t("Back to my overview")}</a></div>`;
     if (g.err && !g.profile && !g.liprofile) return head + `<div class="card empty"><div class="big">?</div><h2>${esc(g.err)}</h2><p>${t("Check the spelling and the site (chess.com or Lichess).")}</p></div>`;
-    if (!g.profile && !g.liprofile) return head + `<div class="card empty"><div class="big">⟳</div><h2>${t("Loading data for {u} …", { u: esc(g.name) })}</h2></div>`;
+    if (!g.profile && !g.liprofile) return head + `<div class="card empty"><div class="big">${KBIcon("refresh", 34)}</div><h2>${t("Loading data for {u} …", { u: esc(g.name) })}</h2></div>`;
     const W = ownPeriod({ profile: { html: profileCard() }, rating: { html: ratingCards() }, ...statsBlock(), ...extraBlock() }, GUEST_W);
     const body = GUEST_W.filter((id) => W[id] && W[id].html).map((id) => `<section class="w${WMAP[id].full || (W[id].full) ? " full" : ""}" data-wid="${id}">${W[id].html}</section>`).join("");
     const n = Object.keys(g.hist).length, err = g.err ? `<p class="down" role="alert">${esc(g.err)}</p>` : "";
     const span = g.loading ? t("Loading games … {n} so far.", { n }) : g.src === "cc" ? t("Games of the last {n} months are loaded.", { n: g.aidx }) : t("The last {n} games are loaded.", { n });
-    return `${head}${filterBar()}<div class="wgrid">${body}</div>
+    return `${head}${latestCard(g.name)}
+      <details class="card guest-stats" ${guestOpen ? "open" : ""}><summary>${KBIcon("down", 18)}<b>${t("Statistics")}</b><span class="muted">${t("Ratings, form, openings and more")}</span></summary>${filterBar()}<div class="wgrid">${body}</div></details>
       <div class="card" style="margin-top:16px"><div class="custom-head"><div><h2 style="margin:0">${t("Games of {name}", { name: esc(g.name) })}</h2><p style="margin:4px 0 8px">${span} ${t("Click a game to analyse it, or an opponent to look at them.")}</p>${err}</div>
       ${g.more ? `<button class="btn" id="guestMore" ${g.loading ? "disabled" : ""}>${g.loading ? t("Loading …") : t("Load older games")}</button>` : ""}</div>
       <div class="table-tools"><input type="text" id="q" placeholder="${t("Search opponent, opening …")}" value="${esc(query)}">
-      <select id="sort"><option value="t">${t("Newest first")}</option><option value="acc">${t("Best accuracy")}</option><option value="accAsc">${t("Worst accuracy")}</option><option value="opp">${t("Strongest opponents")}</option></select></div><div id="gamesTable"></div></div>`;
+      <select id="sort" aria-label="${t("Sort by")}"><option value="t">${t("Newest first")}</option><option value="acc">${t("Best accuracy")}</option><option value="accAsc">${t("Worst accuracy")}</option><option value="opp">${t("Strongest opponents")}</option></select></div><div id="gamesTable"></div></div>`;
   }
   function bindPlayer() {
     bindOverview();
+    const gs = $(".guest-stats"); if (gs) gs.ontoggle = () => { guestOpen = gs.open; };
     const m = $("#guestMore"); if (m) m.onclick = () => { if (GUEST && !GUEST.loading) guestLoad(false); };
     if ($("#gamesTable")) bindGames();
   }
@@ -1300,15 +1392,38 @@
     try { localStorage.setItem("kb-recent-players", JSON.stringify(L)); } catch {}
     fillRecent();
   }
+  // the list below the search field: players you looked at, and where to look up the name you type
+  let sugAt = -1;
   function fillRecent() {
-    const dl = $("#pRecentList"); if (!dl) return;
-    dl.innerHTML = recentPlayers().map((r) => `<option value="${esc(r.name)}">${r.src === "li" ? "Lichess" : "chess.com"}</option>`).join("");
+    const box = $("#pSug"), I = $("#pName"); if (!box) return;
+    const raw = I.value.trim(), q = lc(raw), R = recentPlayers().filter((r) => !q || lc(r.name).includes(q)), site = (s) => (s === "li" ? "Lichess" : "chess.com");
+    const look = NAME_RE.test(raw) ? ["cc", "li"].filter((s) => !R.some((r) => r.src === s && lc(r.name) === q)).map((s) => ({ src: s, name: raw, look: 1 })) : [];
+    const row = (r, i) => `<div class="sug" role="option" id="sug${i}" aria-selected="${i === sugAt}" data-src="${r.src}" data-name="${esc(r.name)}"><span class="sug-av ${r.src}">${r.look ? KBIcon("search", 15) : esc(r.name[0].toUpperCase())}</span><b>${esc(r.name)}</b><span class="muted">${r.look ? t("Look up on {site}", { site: site(r.src) }) : site(r.src)}</span>${r.look ? "" : `<button type="button" class="ic-btn" tabindex="-1" data-forget title="${t("Remove from the list")}" aria-label="${t("Remove from the list")}">${KBIcon("close", 14)}</button>`}</div>`;
+    sugAt = Math.min(sugAt, R.length + look.length - 1);
+    box.innerHTML = (R.length ? `<p>${t("Looked at recently")}</p>` + R.map(row).join("") : "") + look.map((r, k) => row(r, R.length + k)).join("") || `<p>${t("Type the name of a player.")}</p>`;
+    if (sugAt >= 0) I.setAttribute("aria-activedescendant", "sug" + sugAt); else I.removeAttribute("aria-activedescendant");
   }
   // the search field at the top: a name, a profile link of chess.com or Lichess
   function bindSearch() {
     const f = $("#pSearch"); if (!f) return;
-    fillRecent();
-    $("#pName").oninput = () => { const r = recentPlayers().find((x) => lc(x.name) === lc($("#pName").value.trim())); if (r) $("#pSrc").value = r.src; }; // a suggestion picked: its site too
+    const I = $("#pName"), box = $("#pSug");
+    const show = (on) => { if (on) fillRecent(); else sugAt = -1; box.hidden = !on; I.setAttribute("aria-expanded", String(on)); };
+    const open = (el) => { $("#pName").value = ""; show(false); I.blur(); location.hash = `#player/${el.dataset.src}/${encodeURIComponent(el.dataset.name)}`; };
+    I.onfocus = I.onclick = () => show(true); I.oninput = () => { sugAt = -1; show(true); };
+    f.addEventListener("focusout", (e) => { if (!f.contains(e.relatedTarget)) show(false); });
+    box.onmousedown = (e) => e.preventDefault(); // the field keeps the focus
+    box.onclick = (e) => {
+      const el = e.target.closest(".sug"); if (!el) return;
+      if (!e.target.closest("[data-forget]")) return open(el);
+      try { localStorage.setItem("kb-recent-players", JSON.stringify(recentPlayers().filter((r) => !(r.src === el.dataset.src && r.name === el.dataset.name)))); } catch {}
+      fillRecent();
+    };
+    I.onkeydown = (e) => {
+      const L = box.querySelectorAll(".sug");
+      if (e.key === "Escape") { if (!box.hidden) { e.preventDefault(); show(false); } }
+      else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && L.length) { e.preventDefault(); if (box.hidden) show(true); sugAt = e.key === "ArrowDown" ? (sugAt + 1) % L.length : (sugAt <= 0 ? L.length : sugAt) - 1; fillRecent(); box.children[0] && box.querySelector("#sug" + sugAt).scrollIntoView({ block: "nearest" }); }
+      else if (e.key === "Enter" && sugAt >= 0 && L[sugAt]) { e.preventDefault(); open(L[sugAt]); }
+    };
     f.onsubmit = async (e) => {
       e.preventDefault();
       if (window.KBTTT && KBTTT.USER.test($("#pName").value)) { // a Take Take Take profile: the player's Lichess account
@@ -1318,20 +1433,85 @@
       const raw = $("#pName").value.trim(), li = /lichess\.org/i.test(raw);
       const n = raw.replace(/^@/, "").replace(/^.*\/(?:member|@)\/([^/?#]+).*$/i, "$1");
       if (!NAME_RE.test(n)) { toast(t("Enter a username.")); return; }
-      $("#pName").value = ""; $("#pName").blur();
+      show(false); $("#pName").value = ""; $("#pName").blur();
       location.hash = `#player/${li ? "li" : $("#pSrc").value}/${encodeURIComponent(n)}`;
     };
   }
 
+  // ---------- Quick search (Ctrl + K): pages, settings, your games and other players in one field ----------
+  // Settings are found by the words on the page: the result opens the tab and points at the row with that label.
+  const FIND_SET = [["general", ["Interface language", "Documentation", "Show Support button in the header", "Reduce animations", "Show the tour again"]],
+    ["board", ["Board", "Pieces", "Sound", "Celebrate good moves"]],
+    ["analysis", ["Analyse games", "Model", "Enable Maia move estimation", "Analysis depth", "Performance", "Fast first pass"]],
+    ["account", ["Connected account", "Use a different name (optional)", "Lichess account (optional)", "Load history for"]],
+    ["sync", ["Sync between devices", "Settings as a file", "Stored on this device"]],
+    ...(window.KB_WEB ? [] : [["extension", ["Version and updates", "Extension folder", "Hide chess.com's own engine row", "Show Rechess on chess.com and Lichess"]]])];
+  function findAll(raw) {
+    const q = raw.trim().toLowerCase(), hit = (s) => !q || s.toLowerCase().split(/[\s,(]+/).some((w) => w.startsWith(q)) || (q.length > 2 && s.toLowerCase().includes(q));
+    const go = (h) => () => { if (location.hash === "#" + h) route(); else location.hash = "#" + h; };
+    const out = [], add = (group, icon, label, run, note = "") => out.push({ group, icon, label, run, note });
+    const pages = [["home", t("Overview"), "overview"], ["chart", t("Performance"), "performance"], ["target", t("Training"), "training"], ["list", t("Games"), "games"], ["gear", t("Settings"), "settings"],
+      ["daily", t("Daily puzzle"), "training/daily"], ["coach", t("Coach"), "training/coach"], ["board", t("Analysis board"), "training/board"], ["target", t("Weaknesses"), "training/weaknesses"], ["book", t("Openings"), "training/openings"], ["flag", t("Endgames"), "training/endgames"], ["starOn", t("Favourite games"), "games/favs"]];
+    pages.filter(([, l]) => hit(l)).forEach(([i, l, h]) => add(t("Pages"), i, l, go(h)));
+    if (!q) return out;
+    const act = [["refresh", t("Load new games"), () => sync(false)], ["grid", t("Customise overview"), () => { customizing = true; go("overview")(); }]];
+    act.filter(([, l]) => hit(l)).forEach(([i, l, f]) => add(t("Actions"), i, l, f));
+    FIND_SET.forEach(([tab, L]) => L.map((k) => t(k)).filter((l) => hit(l) || (q.length > 2 && hit(t(SET_TABS[tab])))).forEach((l) => add(t("Settings"), "gear", l, () => { go("settings/" + tab)(); setTimeout(() => pointAt(l), 350); }, t(SET_TABS[tab]))));
+    const mine = asReal(() => hist()).filter((g) => (g.opp || "").toLowerCase().includes(q) || (g.op || "").toLowerCase().includes(q)).sort((a, b) => b.t - a.t);
+    mine.slice(0, 5).forEach((g) => add(t("Games"), "swords", t("vs {opp}", { opp: g.opp }), () => { const a = document.createElement("a"); a.href = glink(g); if (TARGET) { a.target = "_blank"; a.rel = "noopener"; } a.click(); }, `${resWord(g.res)} · ${new Date(g.t * 1000).toLocaleDateString(KB_I18N.locale())}${g.op ? " · " + g.op : ""}`));
+    if (mine.length > 5) add(t("Games"), "list", t("All {n} games", { n: mine.length }), () => { query = raw.trim(); gRes = gMode = gState = "all"; favOnly = false; shown = 100; go("games")(); });
+    const name = raw.trim().replace(/^@/, "");
+    if (NAME_RE.test(name)) [["cc", "chess.com"], ["li", "Lichess"]].forEach(([k, site]) => add(t("Players"), "user", name, go(`player/${k}/${encodeURIComponent(name)}`), t("Look up on {site}", { site })));
+    return out;
+  }
+  function pointAt(label) {
+    const el = [...document.querySelectorAll(".set-grid h2, .set-grid h3, .set-grid label, .set-grid b, .set-grid .btn, .set-grid summary")].find((e) => e.textContent.trim().startsWith(label)); if (!el) return;
+    const adv = el.closest("details"); if (adv) adv.open = true;
+    const box = el.closest(".field, .card") || el;
+    box.scrollIntoView({ block: "center", behavior: REDUCED() ? "auto" : "smooth" }); box.classList.remove("found"); void box.offsetWidth; box.classList.add("found");
+  }
+  function openFind() {
+    let D = $("#find"), list = [], at = 0;
+    if (D && D.open) return;
+    if (!D) { D = document.createElement("dialog"); D.id = "find"; document.body.append(D); D.addEventListener("click", (e) => { if (e.target === D) D.close(); }); }
+    D.setAttribute("aria-label", t("Find anything"));
+    D.innerHTML = `<label class="find-in">${KBIcon("search", 20)}<input type="search" role="combobox" aria-expanded="true" aria-controls="findL" autocomplete="off" spellcheck="false" placeholder="${t("Page, setting, game or player")}" aria-label="${t("Find anything")}"></label><div id="findL" role="listbox"></div>`;
+    const I = D.querySelector("input"), box = D.querySelector("#findL");
+    const mark = () => box.querySelectorAll("[role=option]").forEach((e, i) => { e.setAttribute("aria-selected", String(i === at)); if (i === at) { I.setAttribute("aria-activedescendant", e.id); e.scrollIntoView({ block: "nearest" }); } });
+    const run = (i) => { const x = list[i]; if (!x) return; D.close(); x.run(); };
+    const draw = () => {
+      list = findAll(I.value); at = 0; let g = "";
+      box.innerHTML = list.map((x, i) => `${x.group !== g ? `<p class="find-g">${esc((g = x.group))}</p>` : ""}<div role="option" id="fo${i}" data-i="${i}">${KBIcon(x.icon, 18)}<b>${esc(x.label)}</b>${x.note ? `<span>${esc(x.note)}</span>` : ""}</div>`).join("") || `<p class="find-g">${t("Nothing found.")}</p>`;
+      mark();
+    };
+    I.oninput = draw;
+    I.onkeydown = (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); at = (at + (e.key === "ArrowDown" ? 1 : -1) + list.length) % (list.length || 1); mark(); }
+      else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); run(at); }
+    };
+    box.onclick = (e) => { const o = e.target.closest("[data-i]"); if (o) run(+o.dataset.i); };
+    draw(); D.showModal(); I.focus();
+  }
+  function bindFind() {
+    $("#findBtn").onclick = openFind;
+    document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && !TRAINING.isOpen() && !(window.KBTour && KBTour.isOpen())) { e.preventDefault(); openFind(); } });
+  }
+
   // ---------- Partien ----------
-  let sortKey = "t", query = "", shown = 100, favOnly = false;
+  let sortKey = "t", query = "", shown = 100, favOnly = false, gRes = "all", gMode = "all", gState = "all";
   function viewGames(sub) {
     if (sub === "favs") favOnly = true;
-    return `<div class="card"><div class="table-tools">
-      <input type="text" id="q" placeholder="${t("Search opponent, opening …")}" value="${esc(query)}">
-      <select id="sort"><option value="t">${t("Newest first")}</option><option value="acc">${t("Best accuracy")}</option><option value="accAsc">${t("Worst accuracy")}</option><option value="opp">${t("Strongest opponents")}</option></select>
-      <button class="btn${favOnly ? " primary" : ""}" id="favOnly" aria-pressed="${favOnly}">★ ${t("Favourites")} <span class="muted" id="favN">${hist().filter((g) => isFav(g.id)).length}</span></button>
-      <span style="flex:1"></span><button class="btn" id="exportBtn">${t("Export (JSON)")}</button></div><div id="gamesTable"></div></div>`;
+    if (!anyUser()) return noAccount();
+    const seg = (id, cur, opts, label) => `<div class="seg" id="${id}" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? "on" : ""}" aria-pressed="${v === cur}">${l}</button>`).join("")}</div>`;
+    const modes = [...new Set(hist().map((g) => g.tc))].filter((k) => MODES[k]); if (gMode !== "all" && !modes.includes(gMode)) gMode = "all";
+    return `<div class="card games-batch"><h2>${t("Analyse games")}</h2>${batchPanel()}</div><div class="card"><div class="table-tools">
+      <input type="text" id="q" aria-label="${t("Search opponent, opening …")}" placeholder="${t("Search opponent, opening …")}" value="${esc(query)}">
+      ${seg("gRes", gRes, [["all", t("All")], ["w", t("Wins")], ["l", t("Losses")], ["d", t("Draws")]], t("Result"))}
+      ${modes.length > 1 ? `<select id="gMode" aria-label="${t("Mode")}"><option value="all">${t("All modes")}</option>${modes.map((k) => `<option value="${k}" ${k === gMode ? "selected" : ""}>${MODES[k]}</option>`).join("")}</select>` : ""}
+      <select id="gState" aria-label="${t("Analysis")}">${[["all", t("Analysed or not")], ["todo", t("Not analysed")], ["done", t("Analysed")]].map(([v, l]) => `<option value="${v}" ${v === gState ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <button class="btn${favOnly ? " primary" : ""}" id="favOnly" aria-pressed="${favOnly}">${KBIcon("starOn", 15)} ${t("Favourites")} <span class="muted" id="favN">${hist().filter((g) => isFav(g.id)).length}</span></button>
+      <select id="sort" style="margin-left:auto" aria-label="${t("Sort by")}"><option value="t">${t("Newest first")}</option><option value="acc">${t("Best accuracy")}</option><option value="accAsc">${t("Worst accuracy")}</option><option value="opp">${t("Strongest opponents")}</option></select></div><div id="gamesTable"></div>
+      <div class="table-foot"><span class="muted" id="gamesN"></span><button class="btn sm" id="exportBtn">${t("Export (JSON)")}</button></div></div>`;
   }
   function renderGamesTable() {
     let L = hist();
@@ -1339,35 +1519,42 @@
     if (q) L = L.filter((g) => [g.opp, g.op, g.tc].join(" ").toLowerCase().includes(q));
     const fav = favOnly && !REAL; // another player's games carry no stars
     if (fav) L = L.filter((g) => isFav(g.id));
+    if (!REAL) L = L.filter((g) => (gRes === "all" || g.res === gRes) && (gMode === "all" || g.tc === gMode) && (gState === "all" || !!GAMES[g.id] === (gState === "done")));
+    const gn = $("#gamesN"); if (gn) gn.textContent = t(L.length === 1 ? "{n} game" : "{n} games", { n: L.length });
     if (sortKey === "acc") L.sort((a, b) => (accOf(b) ?? -1) - (accOf(a) ?? -1));
     else if (sortKey === "accAsc") L.sort((a, b) => (accOf(a) ?? 101) - (accOf(b) ?? 101));
     else if (sortKey === "opp") L.sort((a, b) => (b.oR || 0) - (a.oR || 0));
     if (!L.length) { $("#gamesTable").innerHTML = `<p class="muted" style="padding:24px;text-align:center">${fav && !q ? t("No favourites yet. Click the star next to a game to find it here quickly.") : Object.keys(HIST).length ? t("No matches.") : t("No games loaded yet – click “Refresh” at the top.")}</p>`; return; }
-    const rows = L.slice(0, shown).map((g) => {
+    const page = L.slice(0, shown), hasAcc = page.some((g) => accOf(g) != null), hasAn = page.some((g) => GAMES[g.id]); // columns nobody has a value for are left out
+    const rows = page.map((g) => {
       const a = GAMES[g.id], an = a && a.cnt && a.cnt[g.c] || {};
       const cc = g.acc && g.acc[0] != null;
-      return `<tr><td>${favBtn(g)}<b>${plink(g)}</b> <span class="muted">(${g.oR || "?"})</span><div class="muted">${new Date(g.t * 1000).toLocaleDateString(KB_I18N.locale())} · ${MODES[g.tc] || g.tc}${g.r !== "chess" ? " · " + esc(g.r) : ""}${both() && SET.source === "all" ? ` · ${isLi(g) ? "Lichess" : "chess.com"}` : ""} · ${g.c === "w" ? t("White") : t("Black")}</div></td>
-      <td><span class="pill ${g.res}">${{ w: t("Win"), l: t("Loss"), d: t("Draw") }[g.res]}</span><div class="muted">${HOW[g.how] || esc(g.how)}</div></td>
-      <td>${g.me || "–"}</td>
-      <td><span class="acc-n">${f1(accOf(g))}</span>${cc ? ` <span class="muted">/ ${f1(g.acc[1])}</span>` : ""}<div class="muted">${cc ? (isLi(g) ? "Lichess" : "chess.com") : a ? t("local") : ""}</div></td>
-      <td>${a ? `<span style="color:#fa412d">${an.blunder || 0}</span> · <span style="color:#ffa459">${an.mistake || 0}</span> · <span style="color:#ff7769">${an.miss || 0}</span>` : `<span class="muted">–</span>`}</td>
-      <td>${a ? spark(a.graph) : ""}</td>
+      return `<tr class="go"><td>${favBtn(g)}<b>${plink(g)}</b> <span class="muted">(${g.oR || "?"})</span><div class="muted">${new Date(g.t * 1000).toLocaleDateString(KB_I18N.locale())} · ${MODES[g.tc] || g.tc}${g.r !== "chess" ? " · " + esc(g.r) : ""}${both() && SET.source === "all" ? ` · ${isLi(g) ? "Lichess" : "chess.com"}` : ""} · ${g.c === "w" ? t("White") : t("Black")}</div></td>
+      <td><span class="pill ${g.res}">${resWord(g.res)}</span><div class="muted">${HOW[g.how] || esc(g.how)}</div></td>
+      <td>${g.me || ""}</td>
+      ${hasAcc ? `<td><span class="acc-n">${accOf(g) == null ? "" : f1(accOf(g))}</span>${cc ? ` <span class="muted">/ ${f1(g.acc[1])}</span>` : ""}<div class="muted">${cc ? (isLi(g) ? "Lichess" : "chess.com") : a ? t("local") : ""}</div></td>` : ""}
+      ${hasAn ? `<td>${a ? `<span style="color:#fa412d">${an.blunder || 0}</span> · <span style="color:#ffa459">${an.mistake || 0}</span> · <span style="color:#ff7769">${an.miss || 0}</span>` : ""}</td>
+      <td>${a ? spark(a.graph) : ""}</td>` : ""}
       <td class="actions"><a class="btn sm" ${TARGET} href="${glink(g)}">${isLi(g) && !window.KB_WEB ? "Lichess ↗" : a ? t("View") : t("Analyse")}</a></td></tr>`;
     }).join("");
-    $("#gamesTable").innerHTML = `<table><thead><tr><th>${t("Opponent")}</th><th>${t("Result")}</th><th>${t("Rating")}</th><th>${t("Accuracy")}</th><th title="${t("Blunders · Mistakes · Misses")}">${t("Errors")}</th><th>${t("Trend")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    $("#gamesTable").innerHTML = `<table><thead><tr><th>${t("Opponent")}</th><th>${t("Result")}</th><th>${t("Rating")}</th>${hasAcc ? `<th>${t("Accuracy")}</th>` : ""}${hasAn ? `<th title="${t("Blunders · Mistakes · Misses")}">${t("Errors")}</th><th>${t("Trend")}</th>` : ""}<th></th></tr></thead><tbody>${rows}</tbody></table>
       ${L.length > shown ? `<div style="text-align:center;margin-top:14px"><button class="btn" id="more">${t("Show more ({n})", { n: L.length - shown })}</button></div>` : ""}`;
+    // the whole row opens the game; names, stars and the button keep their own click
+    $("#gamesTable").querySelectorAll("tr.go").forEach((r) => (r.onclick = (e) => { if (!e.target.closest("a, button") && !String(getSelection())) r.querySelector(".actions a").click(); }));
     const m = $("#more"); if (m) m.onclick = () => { shown += 100; renderGamesTable(); };
     bindFavs($("#gamesTable"), () => { const n = $("#favN"); if (n) n.textContent = hist().filter((g) => isFav(g.id)).length; if (favOnly) renderGamesTable(); });
   }
   function bindGames() {
     $("#q").oninput = (e) => { query = e.target.value; shown = 100; renderGamesTable(); };
     $("#sort").value = sortKey; $("#sort").onchange = (e) => { sortKey = e.target.value; renderGamesTable(); };
+    const again = () => { shown = 100; renderGamesTable(); };
+    document.querySelectorAll("#gRes button").forEach((b) => (b.onclick = () => { gRes = b.dataset.v; document.querySelectorAll("#gRes button").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); }); again(); }));
+    if ($("#gMode")) $("#gMode").onchange = (e) => { gMode = e.target.value; again(); };
+    if ($("#gState")) $("#gState").onchange = (e) => { gState = e.target.value; again(); };
     const fo = $("#favOnly");
     if (fo) { if (REAL) fo.hidden = true; fo.onclick = () => { favOnly = !favOnly; fo.classList.toggle("primary", favOnly); fo.setAttribute("aria-pressed", String(favOnly)); shown = 100; if (!favOnly && location.hash === "#games/favs") history.replaceState(null, "", "#games"); renderGamesTable(); }; }
     if ($("#exportBtn")) $("#exportBtn").onclick = () => {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([JSON.stringify({ history: hist(), analyses: Object.values(GAMES) }, null, 2)], { type: "application/json" }));
-      a.download = "kibitz-export.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      saveFile("kibitz-export.json", JSON.stringify({ history: hist(), analyses: Object.values(GAMES) }, null, 2), "application/json");
     };
     renderGamesTable();
   }
@@ -1394,14 +1581,15 @@
       <p>${t("How Rechess works, what the settings do and how moves are rated: the documentation on our website explains it.")}</p>
       <a class="btn" href="${FGRCore.SITE}documentation/" target="_blank" rel="noopener">${t("Open the documentation")}</a></div>
     <div class="card"><h2>${t("Appearance")}</h2>
-      <div class="field switch"><div><b>${t("Show Support button in the header")}</b><div class="hint">${t("The Ko-fi button at the top right of this dashboard.")}</div></div><input type="checkbox" id="showKofi" ${SET.showKofi !== false ? "checked" : ""}></div>
+      <div class="field switch"><div><b>${t("Show Support button in the header")}</b><div class="hint">${t("The Ko-fi button at the top right of this dashboard.")}</div></div><input type="checkbox" aria-label="${t("Show Support button in the header")}" id="showKofi" ${SET.showKofi !== false ? "checked" : ""}></div>
+      <div class="field switch"><div><b>${t("Reduce animations")}</b><div class="hint">${t("No movement and no effects. Easier on slower devices and calmer for the eyes.")}</div></div><input type="checkbox" aria-label="${t("Reduce animations")}" id="calm" ${KBBoard.prefs().calm ? "checked" : ""}></div>
 </div>
     <div class="card"><h2>${t("Introduction")}</h2>
       <p>${t("The short tour from your first visit: where to analyse, train, customise and look up players.")}</p>
       <button class="btn" id="tourAgain">${t("Show the tour again")}</button></div>
     <div class="card support"><h2>${t("Support Rechess")}</h2>
       <p>${t("Rechess is free and its source code is public. Donations help cover the one-time Chrome Web Store fee ($5) so you can install it directly from the store.")}</p>
-      <a class="btn kofi" href="https://ko-fi.com/wladermisch" target="_blank" rel="noopener"><span aria-hidden="true">☕</span> ${t("Support on Ko-fi")}</a></div>`,
+      <a class="btn kofi" href="https://ko-fi.com/wladermisch" target="_blank" rel="noopener">${KBIcon("cup", 17)} ${t("Support on Ko-fi")}</a></div>`,
       board: () => `<div class="card wide"><div id="boardPrefs"></div></div>`,
       sync: () => syncPage() + `
     <div class="card"><h2>${t("Stored on this device")}</h2>
@@ -1413,9 +1601,9 @@
       <div class="row-btns"><button class="btn primary" id="setExport">${t("Export settings")}</button><button class="btn" id="setImport">${t("Import settings")}</button><input type="file" id="setFile" accept=".json,application/json" hidden></div></div>`,
       extension: () => `<div class="card"><h2>${t("Version and updates")}</h2>
       <div id="extVer" class="ext-ver"><p class="muted">${t("Checking …")}</p></div>
-      <div class="row-btns"><button class="btn primary" id="updCheck">${t("Check for updates")}</button><span id="updAct"></span></div>
+      <div class="row-btns"><button class="btn primary upd-check" id="updCheck" aria-live="polite">${KBIcon("refresh", 18)}<span>${t("Check for updates")}</span></button><span id="updAct"></span></div>
       <div id="updProg" class="upd-prog" hidden><div class="upd-track"><i></i></div><p class="upd-msg" role="status"></p></div>
-      <div class="field switch"><div><b>${t("Show update notices")}</b><div class="hint">${t("A bar at the top of the dashboard when a new version is out. Checked at most once an hour.")}</div></div><input type="checkbox" id="updNotice" ${SET.updNotice !== false ? "checked" : ""}></div>
+      <div class="field switch"><div><b>${t("Show update notices")}</b><div class="hint">${t("A bar at the top of the dashboard when a new version is out. Checked at most once an hour.")}</div></div><input type="checkbox" aria-label="${t("Show update notices")}" id="updNotice" ${SET.updNotice !== false ? "checked" : ""}></div>
       <div class="row-btns"><a class="btn" href="https://github.com/wladermisch/rechess/releases" target="_blank" rel="noopener">${t("What's new")}</a><a class="btn" href="https://github.com/wladermisch/rechess/issues/new/choose" target="_blank" rel="noopener">${t("Report a problem")}</a></div></div>
     <div class="card"><h2>${t("Extension folder")}</h2>
       <p>${t("“Update now” writes the new version into the folder you loaded Rechess from. Chrome asks for that folder once; Rechess remembers it.")}</p>
@@ -1423,33 +1611,32 @@
       <div class="row-btns"><button class="btn" id="extForget">${t("Forget the folder")}</button><button class="btn" id="extReload">${t("Restart the extension")}</button></div>
       <div class="hint">${t("Restarting reloads Rechess from its folder, like the reload button under Extensions. Open chess.com tabs need a reload too.")}</div></div>
     <div class="card"><h2>${t("On chess.com and Lichess")}</h2>
-      <div class="field switch"><div><b>${t("Hide chess.com's own engine row")}</b><div class="hint">${t("The “Analysis” switch with the engine name above the move list. Hidden while Rechess is open, because the game is already analysed.")}</div></div><input type="checkbox" id="hideEngineRow" ${SET.hideEngineRow !== false ? "checked" : ""}></div>
-      <div class="field switch"><div><b>${t("Show Rechess on chess.com and Lichess")}</b><div class="hint">${t("The Rechess entry in chess.com's left navigation and the Rechess button at the top of Lichess. Takes effect on open tabs immediately.")}</div></div><input type="checkbox" id="showNav" ${SET.showNav !== false ? "checked" : ""}></div></div>`,
+      <div class="field switch"><div><b>${t("Hide chess.com's own engine row")}</b><div class="hint">${t("The “Analysis” switch with the engine name above the move list. Hidden while Rechess is open, because the game is already analysed.")}</div></div><input type="checkbox" aria-label="${t("Hide chess.com's own engine row")}" id="hideEngineRow" ${SET.hideEngineRow !== false ? "checked" : ""}></div>
+      <div class="field switch"><div><b>${t("Show Rechess on chess.com and Lichess")}</b><div class="hint">${t("The Rechess entry in chess.com's left navigation and the Rechess button at the top of Lichess. Takes effect on open tabs immediately.")}</div></div><input type="checkbox" aria-label="${t("Show Rechess on chess.com and Lichess")}" id="showNav" ${SET.showNav !== false ? "checked" : ""}></div></div>`,
       analysis: () => `<div class="card wide"><h2>${t("Analyse games")}</h2>
-      <p>${t("Move quality and mistake statistics need analysed games. Pick how many of your games Rechess should check in the background – or all of them. You can cancel at any time; finished games are kept.")}</p>${batchPanel()}</div>
+      <p>${t("Pick how many of your games Rechess should check. You can cancel at any time; finished games are kept.")}</p>${batchPanel()}</div>
     <div class="card wide"><h2>${t("Engine")}</h2>
       <div class="field"><label class="t" for="model">${t("Model")}</label>
         <select id="model"><option value="lite" ${SET.model !== "full" ? "selected" : ""}>Stockfish 19 Lite (~2 MB) – ${t("recommended")}</option><option value="full" ${SET.model === "full" ? "selected" : ""}>Stockfish 19 Full (~95 MB) – ${t("download")}</option></select>
         <div class="engbox" id="engBox"></div>
-        <div class="hint">${t("Lite is small, starts instantly and is very strong on browser hardware. Full is a bigger network: slightly more accurate, but about twice as slow and it uses more memory (at most 3 engines run at once). It is downloaded once and stays in your browser.")}</div></div>
+        <div class="hint">${t("Lite starts at once and is very strong. Full is slightly more accurate, but about twice as slow and needs more memory.")}</div></div>
       ${`<div class="field"><label class="t">Maia 3 · ${t("human-like moves")}</label><div class="engbox" id="maiaBox"></div>
-        <div class="field switch" style="margin-top:8px"><div><b>${t("Enable Maia move estimation")}</b><div class="hint">${t("Calculates which moves players of the mover's rating would most likely have played, and shows them in the review. Off: nothing is calculated and nothing is shown. The download stays.")}</div></div><input type="checkbox" id="maiaOn" ${SET.maia !== false ? "checked" : ""}></div>
-        <div class="hint">${t("Maia predicts which move players of your rating would choose. In the review it shows next to each move how likely a human would have played it. Optional download, runs fully in your browser.")}</div></div>`}
+        <div class="field switch" style="margin-top:8px"><div><b>${t("Enable Maia move estimation")}</b><div class="hint">${t("Shows in the review which moves players of this rating would most likely have played.")}</div></div><input type="checkbox" aria-label="${t("Enable Maia move estimation")}" id="maiaOn" ${SET.maia !== false ? "checked" : ""}></div></div>`}
       <div class="field"><label class="t">${t("Analysis depth")}</label>
-        <div class="range-row"><input type="range" id="depth" min="8" max="24" step="1" value="${SET.depth}"><div class="range-val" id="depthVal">${SET.depth}</div></div>
+        <div class="range-row"><input type="range" id="depth" aria-label="${t("Depth")}" min="8" max="24" step="1" value="${SET.depth}"><div class="range-val" id="depthVal">${SET.depth}</div></div>
         <div class="hint" id="depthInfo">${depthInfo(SET.depth)}</div></div>
     </div>
     <div class="card wide"><h2>${t("Performance")}</h2>
-      <div class="modes" id="modes">${Object.entries(PRESETS).map(([k, m]) => `<div class="mode ${SET.preset === k ? "sel" : ""}" data-k="${k}"><div>${m.icon} <b>${m.name}</b></div><div class="w">${m.workers}×</div><small>${m.desc}</small></div>`).join("")}</div>
-      <div class="row-btns" style="margin:4px 0 10px"><button class="btn primary" id="autoTune">⚙ ${t("Set up for this computer")}</button></div>
-      <div class="hint" id="autoInfo">${t("Picks preset, analysis depth and fast first pass from your processor cores and memory, for a good balance of speed and load. Your engine model is kept unless it is too heavy for this computer.")}</div>
+      <div class="modes" id="modes">${Object.entries(PRESETS).map(([k, m]) => `<div class="mode ${SET.preset === k ? "sel" : ""}" data-k="${k}"><div>${KBIcon(m.icon, 20)} <b>${m.name}</b></div><div class="w">${m.workers}×</div><small>${m.desc}</small></div>`).join("")}</div>
+      <div class="row-btns" style="margin:4px 0 10px"><button class="btn primary" id="autoTune">${KBIcon("bolt", 16)} ${t("Set up for this computer")}</button></div>
+      <div class="hint" id="autoInfo">${t("Picks preset and depth to suit your processor and memory.")}</div>
+      <details class="adv"><summary>${KBIcon("down", 16)}${t("Advanced")}</summary>
       <div class="hint">${t("Your computer reports {n} logical cores. “×” is the number of parallel engines, each analysing different positions.", { n: `<b>${CORES}</b>` })}</div>
-      <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
-      <div class="field switch"><div><b>${t("Fast first pass")}</b><div class="hint">${t("Every position is checked shallowly first. If it is already clearly decided, it is not analysed deeper – saves a lot of time.")}</div></div><input type="checkbox" id="quick" ${SET.quick ? "checked" : ""}></div>
+      <div class="field switch"><div><b>${t("Fast first pass")}</b><div class="hint">${t("Clearly decided positions are not analysed any deeper, which saves a lot of time.")}</div></div><input type="checkbox" aria-label="${t("Fast first pass")}" id="quick" ${SET.quick ? "checked" : ""}></div>
       <div class="field" style="max-width:520px"><label class="t">${t("Counts as “decided” from")}</label>
-        <div class="range-row"><input type="range" id="decisive" min="300" max="3000" step="50" value="${SET.decisive}"><div class="range-val" id="decVal" style="font-size:16px">±${(SET.decisive / 100).toFixed(1)}</div></div>
+        <div class="range-row"><input type="range" id="decisive" aria-label='${t("Counts as “decided” from")}' min="300" max="3000" step="50" value="${SET.decisive}"><div class="range-val" id="decVal" style="font-size:16px">±${(SET.decisive / 100).toFixed(1)}</div></div>
         <div class="hint">${t("Pawn units of advantage. Lower = faster, but less accurate in narrowly winning positions.")}</div></div>
-    </div>`,
+      </details></div>`,
       account: () => `<div class="card wide acc-card"><h2>${t("Your chess accounts")}</h2>
       <div class="field"><label class="t">${t("Connected account")}</label>
         <div class="chip" style="font-size:14px"><span class="dot-live" style="background:${anyUser() ? "#81b64c" : "#fa412d"}"></span> ${anyUser() ? [user() && `chess.com: ${esc(user())}`, liUser() && `Lichess: ${esc(liUser())}`].filter(Boolean).join(" · ") : t("Not connected")}</div>
@@ -1461,7 +1648,7 @@
       <div class="field"><label class="t" for="months">${t("Load history for")}</label>
         <select id="months">${[[3, t("3 months")], [6, t("6 months")], [12, t("12 months")], [24, t("24 months")], [0, t("All months")]].map(([v, l]) => `<option value="${v}" ${SET.historyMonths === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <div class="hint">${t("Only key figures per game are stored (result, rating, opponent, opening …), no move lists.")}${SYNC.last ? ` ${t("Last sync: {date}.", { date: new Date(SYNC.last).toLocaleString(KB_I18N.locale()) })}` : ""}</div></div>
-      <div class="row-btns"><button class="btn primary" id="syncNow">⟳ ${t("Load new games")}</button><button class="btn" id="syncFull">${t("Reload everything")}</button></div>
+      <div class="row-btns"><button class="btn primary" id="syncNow">${KBIcon("refresh", 16)} ${t("Load new games")}</button><button class="btn" id="syncFull">${t("Reload everything")}</button></div>
     </div>`,
 
     };
@@ -1507,13 +1694,14 @@
     username: (v) => typeof v === "string" && (v === "" || NAME_RE.test(v)),
     lichess: (v) => typeof v === "string" && (v === "" || NAME_RE.test(v)),
     accounts: (v) => Array.isArray(v) && v.filter((x) => typeof x === "string" && NAME_RE.test(x)).slice(0, 20),
+    widgetLook: (v) => LOOKS.includes(v),
     source: (v) => ["all", "cc", "li"].includes(v),
     newsSeen: (v) => Array.isArray(v) && v.filter((x) => typeof x === "string" && /^\w{1,20}$/.test(x)).slice(0, 10),
     goal: (v) => v === null || (isObj(v) && typeof v.key === "string" && /^(cc|li):[a-z]{3,15}$/.test(v.key) && fin(v.r) && fin(v.from)),
     favs: (v) => isObj(v) && Object.fromEntries(Object.entries(v).filter(([k, x]) => /^[\w:-]{1,100}$/.test(k) && fin(x)).slice(0, 5000)),
     // widgets unknown here (from a newer version) or malformed drop out, the rest of the layout stays
     widgets: (v) => Array.isArray(v) && v.filter((w) => isObj(w) && WMAP[w.id] && typeof w.on === "boolean" && (w.size === undefined || w.size === "wide" || w.size === "narrow")).slice(0, 60)
-      .map((w) => { const o = isObj(w.opt) ? Object.fromEntries(Object.entries(w.opt).filter(([k, x]) => /^\w{1,20}$/.test(k) && prim(x))) : null; return { id: w.id, on: w.on, ...(w.size ? { size: w.size } : {}), ...(o && Object.keys(o).length ? { opt: o } : {}) }; }),
+      .map((w) => { const o = isObj(w.opt) ? Object.fromEntries(Object.entries(w.opt).filter(([k, x]) => /^\w{1,20}$/.test(k) && prim(x))) : null; return { id: w.id, on: w.on, ...(LOOKS.includes(w.look) ? { look: w.look } : {}), ...(w.size ? { size: w.size } : {}), ...(o && Object.keys(o).length ? { opt: o } : {}) }; }),
   };
   function cleanSettings(inc) {
     const out = {};
@@ -1530,16 +1718,13 @@
     const out = {};
     ["pieces", "colors", "sounds"].forEach((k) => { if (typeof b[k] === "string" && /^[\w-]{1,30}$/.test(b[k])) out[k] = b[k]; });
     if (fin(b.volume)) out.volume = Math.max(0, Math.min(100, Math.round(b.volume)));
-    if (typeof b.sound === "boolean") out.sound = b.sound;
+    ["sound", "fx", "calm"].forEach((k) => { if (typeof b[k] === "boolean") out[k] = b[k]; });
     return out;
   }
   function exportSettings() {
     const settings = plain(SET); DEVICE_KEYS.forEach((k) => delete settings[k]);
     const file = { app: "rechess", kind: "settings", version: 1, exported: new Date().toISOString(), settings, board: KBBoard.prefs(), recentPlayers: recentPlayers() }; // board and sound live in this browser's own storage
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
-    a.download = `rechess-settings-${new Date().toISOString().slice(0, 10)}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    saveFile(`rechess-settings-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(file, null, 2), "application/json");
     toast(t("Settings exported"));
   }
   async function importSettings(text) {
@@ -1573,6 +1758,17 @@
     if (SET.lang && SET.lang !== KB_I18N.current()) KB_I18N.setLang(SET.lang); // redraws the page itself
     else { applyPrefs(); updateChip(); if (!customizing && !location.hash.startsWith("#training")) { const y = scrollY; route(); scrollTo(0, y); } }
   }
+  // What this device has set itself and the server has differently: joining an account asks which to keep. Left out:
+  // values nobody chose here (still the default), notes such as "tour seen", and favourites, which are put together.
+  function ownDiffs(remote) {
+    const L = localDoc(), R = { settings: cleanSettings(remote.settings), board: cleanBoard(remote.board) || {} };
+    const names = { widgets: t("Layout of the overview"), goal: t("Rating goal"), username: t("Accounts"), lichess: t("Accounts"), accounts: t("Accounts") };
+    const skip = ["favs", "lang", "tourDone", "news", "newsSeen", "batchMax"], out = new Set();
+    const empty = (v) => v == null || v === "" || (Array.isArray(v) && !v.length);
+    Object.entries(L.settings).forEach(([k, v]) => { if (!skip.includes(k) && !empty(v) && v !== DEFAULTS[k] && !KBSync.eq(v, R.settings[k])) out.add(names[k] || t("Other settings")); });
+    if (Object.keys(L.board).some((k) => L.board[k] !== KBBoard.DEFAULTS[k] && L.board[k] !== R.board[k])) out.add(t("Board and sound"));
+    return [...out];
+  }
   const syncErr = (e) => {
     const c = e && e.code;
     return c === "offline" ? t("The sync server cannot be reached.") : c === "decrypt" ? t("The data on the server cannot be read with this ID.") : c === "new-accounts" || c === "rate" ? t("The server gets too many requests from your address. Try again later.")
@@ -1592,8 +1788,7 @@
     } catch (e) {
       SACC = { ...SACC, err: syncErr(e) }; await saveAcc();
       if (manual) toast(SACC.err);
-    }
-    sBusy = false; sChanged = 0; paintSync();
+    } finally { sBusy = false; sChanged = 0; paintSync(); }
   }
   // a change here goes out a few seconds after the last edit; what other devices changed comes in every few minutes
   // and when the page is opened again
@@ -1632,9 +1827,7 @@
     ].join("\r\n") + "\r\n";
   }
   function saveAccFile() {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([accountText(SACC)], { type: "text/plain;charset=utf-8" }));
-    a.download = "rechess-sync-account.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    saveFile("rechess-sync-account.txt", accountText(SACC), "text/plain;charset=utf-8");
     SACC = { ...SACC, saved: true }; saveAcc(); paintSync(true);
   }
   // the status line in the Sync tab
@@ -1648,7 +1841,7 @@
   function paintSync(full) {
     if (!location.hash.startsWith("#settings/sync")) return;
     if (full) { render("settings/sync"); return; }
-    const e = $("#syncStatus"); if (e) e.innerHTML = syncStatus();
+    const e = $("#accStatus"); if (e) e.innerHTML = syncStatus(); // not #syncStatus: that is the line for the games in the top bar
   }
   const capText = (c) => (c && c.analyses ? t("settings and analyses") : t("settings"));
   // a server below the floors in server/core.js (MIN) is not offered: settings might not fit there
@@ -1691,7 +1884,7 @@
       <div id="syncJoin" hidden><div class="field"><label class="t" for="syncId">${t("Account ID")}</label>
         <div class="row-btns" style="margin:0"><input type="text" id="syncId" placeholder="rechess-XXXX-XXXX-…" spellcheck="false" autocomplete="off" style="flex:1;min-width:260px;font-family:ui-monospace,Consolas,monospace"><button class="btn" id="syncFile">${t("Load account file")}</button><input type="file" id="syncFileIn" accept=".txt,text/plain" hidden></div>
         <div class="hint">${t("Enter the ID from your account file, or load the file itself.")}</div></div>
-        <button class="btn primary" id="syncJoinGo">${t("Connect")}</button></div>
+        <button class="btn primary" id="syncJoinGo">${t("Connect")}</button><div id="syncChoice" role="group" aria-labelledby="syncChoiceH" hidden></div></div>
       <p class="hint" style="margin-top:16px">${t("Want to run a sync server yourself? It runs on Windows and Linux, with Docker or on Cloudflare: {link}.", { link: `<a href="https://github.com/wladermisch/rechess/tree/main/server#readme" target="_blank" rel="noopener">${t("how to host a server")}</a>` })}</p></div>`;
     const fresh = !SACC.saved ? `<div class="card sync-save wide"><h2>${t("Save your account ID now")}</h2>
       <p>${t("You need it to connect another device. There is no password and no e-mail: without the ID the account cannot be recovered.")}</p>
@@ -1699,10 +1892,10 @@
       <div class="row-btns"><button class="btn primary" data-sync="file">${t("Save account file (.txt)")}</button><button class="btn" data-sync="copy">${t("Copy ID")}</button></div></div>` : "";
     return fresh + `<div class="card wide"><h2>${t("Sync between devices")}</h2>
       <p>${t("Connected to {server}.", { server: `<b>${esc(SACC.name || SACC.url)}</b>` })} <span class="muted">${esc(SACC.url)}</span>${SACC.keep ? ` <span class="muted">· ${esc(SACC.keep)}</span>` : ""}</p>
-      <p id="syncStatus" class="sync-status">${syncStatus()}</p>${what}
+      <p id="accStatus" class="sync-status">${syncStatus()}</p>${what}
       <div class="field"><label class="t">${t("Account ID")}</label><code class="sync-id" id="syncIdShow">${esc(mask(SACC.id))}</code>
         <div class="row-btns" style="margin-top:8px"><button class="btn sm" data-sync="show">${t("Show")}</button><button class="btn sm" data-sync="copy">${t("Copy ID")}</button><button class="btn sm" data-sync="file">${t("Save account file (.txt)")}</button></div></div>
-      <div class="row-btns"><button class="btn primary" data-sync="now">⟳ ${t("Sync now")}</button><button class="btn" data-sync="move">${t("Change server")}</button><button class="btn" data-sync="leave">${t("Disconnect this device")}</button><button class="btn danger" data-sync="delete">${t("Delete account on the server")}</button></div>
+      <div class="row-btns"><button class="btn primary" data-sync="now">${KBIcon("refresh", 16)} ${t("Sync now")}</button><button class="btn" data-sync="move">${t("Change server")}</button><button class="btn" data-sync="leave">${t("Disconnect this device")}</button><button class="btn danger" data-sync="delete">${t("Delete account on the server")}</button></div>
       <div id="syncMove" hidden><h3 class="srv-h">${t("Move to another server")}</h3><p class="hint">${t("Your ID stays the same. Your settings are uploaded to the new server; the old one keeps its copy until you delete it there.")}</p>${serverList(SACC.url)}<button class="btn primary" id="syncMoveGo" style="margin-top:12px">${t("Move here")}</button></div></div>`;
   }
   async function pickedServer() {
@@ -1724,10 +1917,26 @@
       try { const i = await KBSync.info(url); SLIST = SLIST || []; if (!SLIST.some((s) => s.url === url)) SLIST.push({ url, name: i.name || url, operator: i.operator, location: i.location }); sPick = url; render("settings/sync"); ensureList(); }
       catch { toast(t("There is no Rechess sync server at this address.")); }
     };
+    // resolves to "remote", "local" or null (cancelled)
+    const choose = (diffs) => new Promise((res) => {
+      const box = $("#syncChoice");
+      box.innerHTML = `<h3 class="srv-h" id="syncChoiceH">${t("Which settings do you want to keep?")}</h3>
+        <p>${t("This device and the server differ in: {list}.", { list: `<b>${esc(diffs.join(", "))}</b>` })}</p>
+        <p class="hint">${t("The other settings are replaced, also on your other devices if you keep those of this device. Favourites from both sides stay.")}</p>
+        <div class="row-btns"><button class="btn primary" data-keep="remote">${t("Use the server's settings")}</button><button class="btn" data-keep="local">${t("Keep this device's settings")}</button><button class="btn" data-keep="">${t("Cancel")}</button></div>`;
+      box.hidden = false; box.scrollIntoView({ block: "nearest" });
+      box.querySelectorAll("[data-keep]").forEach((b) => (b.onclick = () => { box.hidden = true; res(b.dataset.keep || null); }));
+      box.querySelector("[data-keep]").focus();
+    });
     const go = async (id, first) => {
       try {
-        const s = await pickedServer();
-        SACC = { id, url: s.url, name: s.name, keep: keepText(s.info), created: Date.now(), rev: 0, first, saved: first === "remote" };
+        const s = await pickedServer(), joined = first === "remote";
+        if (joined) {
+          let there; try { there = await KBSync.peek({ id, url: s.url }); } catch (e) { throw new Error(syncErr(e)); }
+          const diffs = there ? ownDiffs(there) : [];
+          if (diffs.length) { first = await choose(diffs); if (!first) return; }
+        }
+        SACC = { id, url: s.url, name: s.name, keep: keepText(s.info), created: Date.now(), rev: 0, first, saved: joined };
         SBASE = null; await saveAcc();
         render("settings/sync"); await syncNow(true);
       } catch (e) { toast(e.message); }
@@ -1746,7 +1955,7 @@
       toast(t("Account file read"));
     };
     const jg = $("#syncJoinGo");
-    if (jg) jg.onclick = async () => { const id = await KBSync.parseId($("#syncId").value); if (!id) { toast(t("This is not a valid account ID. Check it for typos.")); return; } go(id, "remote"); };
+    if (jg) jg.onclick = async () => { const id = await KBSync.parseId($("#syncId").value); if (!id) { toast(t("This is not a valid account ID. Check it for typos.")); return; } jg.disabled = true; await go(id, "remote"); jg.disabled = false; };
     document.querySelectorAll("[data-sync]").forEach((b) => (b.onclick = async () => {
       const k = b.dataset.sync;
       if (k === "now") syncNow(true);
@@ -1781,9 +1990,18 @@
     if ($("#boardPrefs")) KBBoard.settings($("#boardPrefs"), toast);
     on("#tourAgain", "click", () => { location.hash = "#overview"; setTimeout(startTour, 500); });
     on("#showKofi", "change", (e) => { SET.showKofi = e.target.checked; saveSet(); applyPrefs(); toast(t("Saved")); });
+    on("#calm", "change", (e) => { KBBoard.setPrefs({ calm: e.target.checked }); toast(t("Saved")); });
     on("#showNav", "change", (e) => { SET.showNav = e.target.checked; saveSet(); toast(t("Saved")); });
     on("#updNotice", "change", (e) => { SET.updNotice = e.target.checked; saveSet(); if (!e.target.checked) $("#updBar").hidden = true; toast(t("Saved")); });
-    on("#updCheck", "click", async (e) => { e.target.disabled = true; await renderExtTab(true); e.target.disabled = false; toast(t("Checked")); });
+    on("#updCheck", "click", async (e) => {
+      const b = e.currentTarget, set = (cls, icon, text) => { b.className = "btn primary upd-check " + cls; b.innerHTML = KBIcon(icon, 18) + `<span>${text}</span>`; };
+      if (b.dataset.busy) return; b.dataset.busy = "1";
+      set("busy", "refresh", t("Checking …"));
+      const [S] = await Promise.all([renderExtTab(true), new Promise((r) => setTimeout(r, 700))]); // long enough to be seen
+      if (S && S.fresh) { set("ok", "check", t("Up to date")); await new Promise((r) => setTimeout(r, 3500)); }
+      else if (S && S.err) toast(S.err);
+      set("", "refresh", t("Check for updates")); delete b.dataset.busy;
+    });
     on("#extForget", "click", async () => { await KBUpdater.forget(); toast(t("Folder forgotten")); renderExtTab(false); });
     on("#extReload", "click", () => chrome.runtime.reload());
     if ($("#extVer")) renderExtTab(false);
@@ -1825,24 +2043,14 @@
     on("#reset", "click", async () => { SET = { ...DEFAULTS }; await saveSet(); render("settings"); toast(t("Reset")); });
   }
 
-  // ---------- Erklärungen ----------
-  const RULES = tmap({
-    brilliant: "A strong piece sacrifice that is still (almost) the best move and does not worsen the position.",
-    great: "The best move, clearly better than every alternative – often the only good move.",
-    tricky: "Not the best move, but a sacrifice or threat that leaves your opponent only one good reply. Very rare.",
-    best: "Matches the engine's first choice.", excellent: "Almost as good as the best move (loses ≤ 2% win chance).",
-    good: "Solid, small loss (≤ 5%).", book: "A typical opening move in a balanced position (heuristic, not a real opening database).",
-    inaccuracy: "Loses 5–10% win chance.", mistake: "Loses 10–20% win chance.",
-    miss: "A mistake right after an opponent's mistake – the chance was not used.", blunder: "Loses more than 20% win chance.",
-  });
   // ---------- Update notice (looks at the latest GitHub release, at most once an hour) ----------
   const vnum = (v) => String(v).replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
   const vNewer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+  // the version in the extension's folder: newer than the running one after the files were replaced without a reload
+  const diskVersion = async () => { try { return (await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json()).version; } catch { return null; } };
   // what runs, what lies in the folder, and the newest release (asked at most once an hour unless forced)
   async function updState(force) {
-    const cur = chrome.runtime.getManifest().version;
-    let disk = null;
-    try { disk = (await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json()).version; } catch { /* not readable: skip */ }
+    const cur = chrome.runtime.getManifest().version, disk = await diskVersion();
     const { upd } = await chrome.storage.local.get("upd");
     let info = upd, err = "";
     if (force || !info || Date.now() - info.at > 3600e3) {
@@ -1874,6 +2082,7 @@
     const f = $("#extFolder"), name = U ? await U.folderName() : null;
     if (f) f.innerHTML = `<p>${!unpacked ? t("Installed from a store: the store updates Rechess by itself.") : !canWrite ? t("This browser can't write to the folder. Replace the files by hand and restart the extension.") : name ? t("Remembered folder: {name}", { name: `<b>${esc(name)}</b>` }) : t("No folder remembered yet. Chrome asks for it at the first update.")}</p>`;
     const fg = $("#extForget"); if (fg) fg.disabled = !name;
+    return { err: S.err, fresh: !S.err && !!latest && !vNewer(latest, S.cur) && !(S.disk && vNewer(S.disk, S.cur)) };
   }
   // "Update now" (from the notice or the settings): runs in Settings → Extension, with a progress bar.
   // Started straight from the click, because Chrome only asks for the folder right after one.
@@ -1897,12 +2106,8 @@
     if (window.KB_WEB) return;
     const { updNote } = await chrome.storage.local.get("updNote");
     if (updNote) { await chrome.storage.local.remove("updNote"); toast(t("Rechess was updated to {v}.", { v: updNote })); }
-    const cur = chrome.runtime.getManifest().version, num = (v) => String(v).replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
-    const newer = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
-    // files replaced by hand but the extension not reloaded: the folder already holds a newer version than the one running
-    let disk = null;
-    try { disk = (await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json()).version; } catch { /* not readable: skip */ }
-    if (disk && newer(disk, cur)) {
+    const cur = chrome.runtime.getManifest().version, disk = await diskVersion();
+    if (disk && vNewer(disk, cur)) {
       $("#updText").textContent = t("Rechess {v} is already in your folder, but {c} is still running. Reload the extension to start it.", { v: disk, c: cur });
       const go = $("#updGo"); go.hidden = false; go.textContent = t("Reload now");
       go.onclick = async () => { await chrome.storage.local.set({ updDone: disk }); chrome.runtime.reload(); };
@@ -1912,7 +2117,7 @@
     }
     if (SET.updNotice === false) return;
     const { info } = await updState(false);
-    if (!info || info.dismissed || !newer(info.tag, cur)) return;
+    if (!info || info.dismissed || !vNewer(info.tag, cur)) return;
     $("#updText").textContent = t("Rechess {v} is available (you have {c}).", { v: info.tag.replace(/^v/, ""), c: cur });
     const a = $("#updLink"); a.href = /^https:\/\/github\.com\//.test(info.url) ? info.url : "https://github.com/wladermisch/rechess/releases/latest"; a.textContent = t("Download update");
     $("#updClose").onclick = async () => { $("#updBar").hidden = true; await chrome.storage.local.set({ upd: { ...info, dismissed: true } }); };
@@ -1936,18 +2141,28 @@
       if ((sub === "cc" || sub === "li") && NAME_RE.test(name)) { guestFor(sub, name); enterGuest(); } else v = "overview";
     }
     if (v !== "player") leaveGuest();
-    const ps = $("#pSearch"); if (ps) ps.style.display = v === "settings" ? "none" : ""; // looking up players has nothing to do with the settings
+    const ps = $("#pSearch"); if (ps) ps.style.display = v === "settings" || v === "training" ? "none" : ""; // looking up players has nothing to do with the settings
     document.querySelectorAll(".view").forEach((s) => (s.hidden = s.id !== "view-" + v));
     document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === v));
     const [ttl, desc] = titleOf(v); $("#pageTitle").textContent = v === "player" ? GUEST.name : ttl; $("#pageSub").textContent = desc;
     if (v !== "training" && TRAINING.isOpen() && hash !== lastHash) TRAINING.close(true); // browser back while a puzzle is open
     if (v !== "training") TRAINING.stopBackground();
     lastHash = hash;
+    // these share element ids (search field, filters, table) and are drawn anew when opened: only the open one stays in the page
+    ["overview", "games", "player"].forEach((x) => { if (x !== v) $("#view-" + x).innerHTML = ""; });
     $("#view-" + v).innerHTML = { overview: viewOverview, performance: viewPerformance, training: () => TRAINING.view(sub), games: () => viewGames(sub), settings: () => viewSettings(sub), player: viewPlayer }[v]();
     updateChip();
     if (v === "games") bindGames();
     if (v === "performance") bindPerformance();
-    if (v === "training") TRAINING.bind($("#view-training"));
+    if (v === "training") {
+      TRAINING.bind($("#view-training"));
+      // straight into an exercise or onto the analysis board, from a review; the address then says only the page
+      const rest = parts.slice(2).join("/");
+      if (rest && (sub === "mistake" || sub === "board")) {
+        lastHash = "training/" + (sub === "board" ? "board" : "weaknesses"); history.replaceState(null, "", "#" + lastHash);
+        if (!(sub === "board" ? TRAINING.openBoard(rest) : TRAINING.openMistake(rest))) { render(lastHash); toast(t("This position is not in your training.")); }
+      }
+    }
     if (v === "settings") bindSettings();
     if (v === "overview") bindOverview();
     if (v === "player") bindPlayer();
@@ -1962,10 +2177,11 @@
       { sel: '#nav a[data-view="performance"]', title: t("Performance"), text: t("Your blunders and brilliant moves from all analysed games, sorted by opening, middlegame and endgame.") },
       { sel: '#nav a[data-view="training"]', title: t("Training"), text: t("A daily puzzle, a coach to play against, your own mistakes as exercises, openings and endgames.") },
       { sel: "#custBtn", title: t("Make the overview yours"), text: t("Turn widgets on and off, drag them into order and make them wide or narrow.") },
+      { sel: "#findBtn", title: t("Find anything"), text: t("Pages, settings, your games and other players in one field. The shortcut is Ctrl + K.") },
       { sel: "#pSearch", title: t("Look at other players"), text: t("Ratings, statistics and games of any chess.com or Lichess player. A click on an opponent's name works too.") },
       window.KB_WEB
         ? { sel: "#accChip", title: t("Share and keep going"), text: t("In every analysis, Share copies a link that opens it for anyone, no account needed. Your accounts and settings are up here.") }
-        : { title: t("On chess.com"), text: t("Open a finished game on chess.com: the Rechess panel appears next to the board and rates every move. Your own moves on the board are rated too, and ⤴ copies a link to share the analysis.") },
+        : { title: t("On chess.com"), text: t("Open a finished game on chess.com: the Rechess panel appears next to the board and rates every move. Your own moves on the board are rated too, and Share copies a link to share the analysis.") },
       // last: the offer to sync right away (skipped if this device is connected already)
       ...(SACC ? [] : [{ sel: '#nav a[data-view="settings"]', title: t("Rechess on all your devices"), text: t("Sync your settings, overview and favourites to your other computers and browsers. It takes a minute and is encrypted on this device."), action: { label: t("Set up sync"), run: () => { location.hash = "#settings/sync"; } } }]),
     ];
@@ -1980,6 +2196,7 @@
     maybeTour();
     bindNews();
     bindCustomize();
+    const fc = $("[data-focus]"); if (fc) fc.onclick = () => TRAINING.openMistakes();
     if (!customizing) bindFavs($("#view-overview"), () => { const y = scrollY; route(); scrollTo(0, y); });
     document.querySelectorAll("[data-daily-tile]").forEach((b) => (b.onclick = () => { if (TRAINING.dailyDone()) goTraining("daily"); else TRAINING.openDaily(); }));
     document.querySelectorAll(".profile img").forEach((i) => (i.onerror = () => (i.style.visibility = "hidden")));
@@ -2007,11 +2224,13 @@
   window.addEventListener("hashchange", () => {
     const v = location.hash.slice(1).split("/")[0] || "overview", other = v !== shownView;
     shownView = v;
-    if (other && document.startViewTransition && !REDUCED && !(window.KBTour && KBTour.isOpen())) document.startViewTransition(route); else route();
+    if (other && document.startViewTransition && !REDUCED() && !(window.KBTour && KBTour.isOpen())) document.startViewTransition(route); else route();
   });
-  bindSearch();
+  bindSearch(); bindFind();
   $("#syncBtn").onclick = () => (anyUser() ? sync(false) : toast(t("No account connected")));
 
+  // the panel on chess.com reads the settings, not the board's own storage: "Reduce animations" is kept in both
+  window.addEventListener("kb-prefs", () => { const c = KBBoard.prefs().calm; if (!REAL && !!SET.calm !== c) { SET.calm = c; saveSet(); } });
   function applyPrefs() { $("#kofiBtn").style.display = SET.showKofi === false ? "none" : ""; }
   function applyLang() { KB_I18N.applyDom(); updateChip(); applyPrefs(); }
   KB_I18N.onChange(() => { SET.lang = KB_I18N.current(); applyLang(); route(); });
@@ -2026,7 +2245,8 @@
     if (REAL) { if (ch.settings && ch.settings.newValue) REAL.SET = { ...DEFAULTS, ...ch.settings.newValue }; if (ch.account || ch.games || ch.liaccount) { leaveGuest(); await load(); route(); } return; }
     if (ch.settings && ch.settings.newValue) SET = { ...DEFAULTS, ...ch.settings.newValue }; // changed in the panel on chess.com
     if (batch && batch.running) return;
-    if (ch.account || ch.games || ch.liaccount) { await load(); if (!location.hash.startsWith("#settings") && !location.hash.startsWith("#training")) route(); } // Training redraws itself
+    if (ch.account || ch.liaccount) await load(); else if (ch.games) GAMES = ch.games.newValue || {};
+    if (ch.account || ch.games || ch.liaccount) { if (!location.hash.startsWith("#settings") && !location.hash.startsWith("#training")) route(); } // Training redraws itself
     // a name just detected on chess.com or lichess.org: load its games right away
     if ((ch.account || ch.liaccount) && anyUser() && ((SYNC.user || "") !== user() || (SYNC.li || "") !== liUser())) sync(false);
   });

@@ -52,6 +52,7 @@
   <div class="bar-end">
     <a class="kofibtn" href="https://ko-fi.com/wladermisch" target="_blank" rel="noopener"><span aria-hidden="true" data-kbi="cup"></span> <span data-i18n="Support">Support</span></a>
     <button class="refreshtxt" id="refreshTxt" type="button" data-i18n="Refresh">Refresh</button>
+    <button class="ib" id="findBtn" type="button" data-i18n-label="Find anything" aria-label="Find anything"><span aria-hidden="true" data-kbi="search" data-size="23"></span></button>
     <button class="ib" id="refreshBtn" type="button" data-i18n-label="Refresh" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg></button>
     <a class="chip" id="chip" href="#/settings" hidden><span class="av" id="chipAv"></span><span id="chipName"></span></a>
   </div>
@@ -123,6 +124,7 @@
       <ul class="list" id="saved"></ul>
     </div>
     <h2 data-i18n="Your games">Your games</h2>
+    <div class="gfilt" id="gFilt"></div>
     <p class="status" id="gamesStatus" role="status"></p>
     <ul class="list" id="games"></ul>
     <button class="btn more" id="moreBtn" hidden data-i18n="Load older games">Load older games</button>
@@ -132,8 +134,11 @@
   <section id="v-player" class="view" hidden>
     <a class="btn small back" href="#/" id="pBack"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12l7 7"/></svg><span data-i18n="Back">Back</span></a>
     <div class="profile" id="pProfile"></div>
-    <div class="ratings" id="pRatings"></div>
-    <div class="stats" id="pStats"></div>
+    <div id="pLatest"></div>
+    <details class="card fold" id="pFold"><summary><span aria-hidden="true" data-kbi="down" data-size="18"></span><b data-i18n="Statistics">Statistics</b></summary>
+      <div class="ratings" id="pRatings"></div>
+      <div class="stats" id="pStats"></div>
+    </details>
     <p class="status" id="pStatus" role="status"></p>
     <ul class="list" id="pGames"></ul>
     <button class="btn more" id="pMore" hidden data-i18n="Load older games">Load older games</button>
@@ -244,6 +249,16 @@
       <select id="sLang"></select>
       <p class="hint" data-i18n="More languages are welcome as pull requests on GitHub.">More languages are welcome as pull requests on GitHub.</p>
       <p class="hint" id="deskRow" hidden><a href="?view=desktop" data-i18n="Switch to the desktop layout">Switch to the desktop layout</a></p>
+    </div>
+    <div class="card form" data-st="general">
+      <label class="switch-row" for="sCalm"><span data-i18n="Reduce animations">Reduce animations</span><input type="checkbox" id="sCalm"></label>
+      <p class="hint" data-i18n="No movement and no effects. Easier on slower devices and calmer for the eyes.">No movement and no effects. Easier on slower devices and calmer for the eyes.</p>
+      <p class="hint" id="calmSys" hidden data-i18n="This device asks for reduced motion in its system settings, so animations are off.">This device asks for reduced motion in its system settings, so animations are off.</p>
+    </div>
+    <div class="card form" data-st="general">
+      <b data-i18n="Updates">Updates</b>
+      <p class="hint" data-i18n="The app is kept on this device and fetches new versions by itself.">The app is kept on this device and fetches new versions by itself.</p>
+      <div class="row wrap"><button class="btn primary upd-check" id="updCheck" type="button" aria-live="polite"><span aria-hidden="true" data-kbi="refresh" data-size="18"></span><span data-i18n="Check for updates">Check for updates</span></button></div>
     </div>
     <div class="card form" data-st="general">
       <b data-i18n="Introduction">Introduction</b>

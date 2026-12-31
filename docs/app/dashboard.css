@@ -355,10 +355,6 @@ html.kb-ready body > header, html.kb-ready body > main, html.kb-ready body > foo
 /* another player: the latest game on top, the statistics folded */
 .guest-stats { margin-bottom: 16px; padding: 0; } .guest-stats > summary { display: flex; align-items: center; gap: 10px; padding: 14px 20px; cursor: pointer; list-style: none; font-size: 15px; } .guest-stats > summary::-webkit-details-marker { display: none; } .guest-stats[open] > summary .ic { transform: rotate(180deg); }
 .guest-stats > .filters, .guest-stats > .wgrid { margin-left: 20px; margin-right: 20px; } .guest-stats > .wgrid { margin-bottom: 20px; } .guest-stats .w > .card, .guest-stats .kpis { background: var(--panel2); }
-/* "Check for updates": turning while it looks, green when there is nothing newer */
-.upd-check { min-width: 190px; justify-content: center; transition: background-color .3s, border-color .3s; } .upd-check.busy .ic { animation: updSpin .8s linear infinite; }
-.btn.primary.upd-check.ok { background: #5fd39a; border-color: #5fd39a; color: #06281a; animation: updOk .5s cubic-bezier(.2,1.5,.4,1), updRing .9s ease-out; } .upd-check.ok .ic path { stroke-dasharray: 24; animation: updDraw .45s .12s ease-out both; }
-@keyframes updSpin { to { transform: rotate(360deg); } } @keyframes updOk { 0% { transform: scale(.94); } 100% { transform: none; } } @keyframes updDraw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } } @keyframes updRing { from { box-shadow: 0 0 0 0 rgba(95,211,154,.6); } to { box-shadow: 0 0 0 16px rgba(95,211,154,0); } }
 header kbd { white-space: nowrap; }
 /* customising: what the overview does not show waits below it */
 .w-low-head { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; font-weight: 600; } .w-low-head.none { display: none; } .w-low-head ~ .w .mv { display: none; }

@@ -99,13 +99,18 @@
   function countUp(root) {
     if (!root || KBBoard.calm()) return;
     root.querySelectorAll("b").forEach((el) => {
-      const m = /^(\d+)$/.exec(el.textContent.trim()); if (!m) return;
+      const m = /^(\d+)(%?)$/.exec(el.textContent.trim()); if (!m) return;
       const end = +m[1], t0 = performance.now(), dur = 650;
-      const step = (now) => { const k = Math.min(1, (now - t0) / dur); el.textContent = String(Math.round(end * (1 - Math.pow(1 - k, 3)))); if (k < 1) requestAnimationFrame(step); };
+      const step = (now) => { const k = Math.min(1, (now - t0) / dur); el.textContent = Math.round(end * (1 - Math.pow(1 - k, 3))) + m[2]; if (k < 1) requestAnimationFrame(step); };
       requestAnimationFrame(step);
     });
   }
+  const TABS = ["home", "training", "games", "settings"];
   function show(name) {
+    // from tab to tab the page comes in from the side the tab lies on, everything else from below
+    const a = TABS.indexOf(current), b = TABS.indexOf(name), side = a >= 0 && b >= 0 && a !== b;
+    document.body.style.setProperty("--in-x", side ? (b > a ? "26px" : "-26px") : "0px"); document.body.style.setProperty("--in-y", side ? "0px" : "12px");
+    if (name === "home" && current !== "home" && window.KBWidgets) KBWidgets.fresh();
     current = name;
     if (name !== "view") backTo = name === "player" ? location.hash : "#/"; // "Back" in a review returns to the player it was opened from
     if (name === "home") countNext = true;
@@ -135,7 +140,7 @@
   }
   syncDeskClass(); // right away: early.js keeps the page hidden until the layout is known
   function route() {
-    const h = location.hash;
+    const h = location.hash, fd = $("#find"); if (fd && fd.open) fd.close();
     syncDeskClass();
     if (TRAINING.isOpen()) TRAINING.close(true); // back button while a puzzle is open
     if (!h.startsWith("#/training")) TRAINING.stopBackground();
@@ -302,9 +307,9 @@
     // one line about what is new, until it is closed
     let nb = $("#mnews");
     if (!nb) { nb = document.createElement("div"); nb.id = "mnews"; box.before(nb); }
-    nb.innerHTML = LS.get("kb-news", "") === "2.2" ? "" : `<section class="m-news"><p><b>${t("New")}</b> ${t("Livelier board, tones for good moves, and one page for all exercises.")}</p><button class="icon" data-mnews aria-label="${t("Close")}">${KBIcon("close", 18)}</button></section>`;
-    const nx = nb.querySelector("[data-mnews]"); if (nx) nx.onclick = () => { LS.set("kb-news", "2.2"); nb.innerHTML = ""; };
-    KBWidgets.render(box, { games: histNow(), ratings, loading: histLoading || refreshing, onNeed, toast });
+    nb.innerHTML = LS.get("kb-news", "") === "2.2b" ? "" : `<section class="m-news"><p><b>${t("New")}</b> ${t("Livelier board, quick search at the top, filters for your games, and the analysis board for your latest game.")}</p><button class="icon" data-mnews aria-label="${t("Close")}">${KBIcon("close", 18)}</button></section>`;
+    const nx = nb.querySelector("[data-mnews]"); if (nx) nx.onclick = () => { LS.set("kb-news", "2.2b"); nb.innerHTML = ""; };
+    KBWidgets.render(box, { games: histNow(), ratings, loading: histLoading || refreshing, onNeed, toast, countUp });
     onNeed(KBWidgets.need());
   }
   async function loadGames(reset) {
@@ -399,6 +404,20 @@
   }
   const bindItems = (root) => root.querySelectorAll(".item[data-i]").forEach((b) => (b.onclick = () => startGame(LIST[+b.dataset.i])));
 
+  // the newest game: yours on the home page, another player's on their page
+  function latestCard(box, g, done, label) {
+    box.innerHTML = `<div class="latest-card${done ? " done" : ""}"><small>${label}</small>
+        <div class="l-main"><span class="res ${g.res}">${RES()[g.res]}</span><div><b>${t("vs {opp}", { opp: esc(g.opp) })}</b> <small>(${g.oR || "?"})</small><small class="sub">${esc(g.tc)} · ${ago(g.ts)}</small></div></div>
+        <div class="l-btns"><button class="btn big" data-lboard>${KBIcon("board", 18)}${t("Analysis board")}</button><button class="btn primary big" data-latest>${done ? t("View analysis") : t("Analyse now")}</button></div></div>`;
+    box.querySelector("[data-latest]").onclick = () => startGame(g);
+    box.querySelector("[data-lboard]").onclick = async () => {
+      await TRAINING.load();
+      const c = new Chess(), rec = done ? await dbGet(g.id) : null;
+      try { c.loadPgn(g.pgn); } catch { toast(t("This game could not be opened.")); return; }
+      TRAINING.openBoard(`0${g.color}/${c.history({ verbose: true }).map(uciOf).join("-")}/${FGRCore.packInfo(FGRCore.gameInfo(c.getHeaders(), rec && rec.acc))}`, () => {});
+    };
+  }
+
   // ---------- Home ----------
   async function renderHome() {
     renderChip();
@@ -421,11 +440,7 @@
     const g = LIST[0], box = $("#latest");
     if (!g) { box.innerHTML = refreshing ? `<div class="skel big" role="status" aria-label="${t("Loading your games …")}"></div>` : ""; }
     else {
-      const done = saved.has(g.id);
-      box.innerHTML = `<div class="latest-card${done ? " done" : ""}"><small>${t("Your latest game")}</small>
-        <div class="l-main"><span class="res ${g.res}">${RES()[g.res]}</span><div><b>${t("vs {opp}", { opp: esc(g.opp) })}</b> <small>(${g.oR || "?"})</small><small class="sub">${esc(g.tc)} · ${ago(g.ts)}</small></div></div>
-        <button class="btn primary big" data-latest>${done ? t("View analysis") : t("Analyse now")}</button></div>`;
-      box.querySelector("[data-latest]").onclick = () => startGame(g);
+      latestCard(box, g, saved.has(g.id), t("Your latest game"));
     }
     await TRAINING.load();
     $("#dailyTile").innerHTML = `<h2>${t("Daily puzzle")}</h2>${TRAINING.dailyTile()}`;
@@ -487,9 +502,15 @@
   // the players you looked at last (shared with the desktop dashboard, same key)
   const recentPlayers = () => LS.get("kb-recent-players", []).filter((r) => r && (r.src === "cc" || r.src === "li") && /^[A-Za-z0-9_-]{2,30}$/.test(r.name));
   const addRecent = (src, name) => LS.set("kb-recent-players", [{ src, name }, ...recentPlayers().filter((r) => plKey(r.src, r.name) !== plKey(src, name))].slice(0, 8));
+  // below the search field: the players you looked at (narrowed while you type) and where to look up the name you type
   function renderRecent() {
-    const R = recentPlayers().slice(0, 6), box = $("#pRecent");
-    box.innerHTML = R.length ? `<small>${t("Recently viewed")}</small>${R.map((r) => `<a class="chip-link" href="#/player/${r.src}/${encodeURIComponent(r.name)}">${esc(r.name)}<span>${r.src === "li" ? "Lichess" : "chess.com"}</span></a>`).join("")}` : "";
+    const raw = $("#pName").value.trim(), q = lc(raw), box = $("#pRecent"), site = (s) => (s === "li" ? "Lichess" : "chess.com");
+    const R = recentPlayers().filter((r) => !q || lc(r.name).includes(q)).slice(0, 6);
+    const look = /^[A-Za-z0-9_-]{2,30}$/.test(raw) ? ["cc", "li"].filter((s) => !R.some((r) => r.src === s && lc(r.name) === q)).map((s) => ({ src: s, name: raw, look: 1 })) : [];
+    const row = (r) => `<div class="sug"><a href="#/player/${r.src}/${encodeURIComponent(r.name)}"><span class="sug-av ${r.src}">${r.look ? KBIcon("search", 16) : esc(r.name[0].toUpperCase())}</span><b>${esc(r.name)}</b><small>${r.look ? t("Look up on {site}", { site: site(r.src) }) : site(r.src)}</small></a>${r.look ? "" : `<button type="button" data-forget="${r.src}:${esc(r.name)}" aria-label="${t("Remove from the list")}">${KBIcon("close", 16)}</button>`}</div>`;
+    box.innerHTML = (R.length ? `<small>${t("Looked at recently")}</small>` : "") + R.map(row).join("") + look.map(row).join("");
+    box.querySelectorAll("[data-forget]").forEach((b) => (b.onclick = () => { LS.set("kb-recent-players", recentPlayers().filter((r) => r.src + ":" + r.name !== b.dataset.forget)); renderRecent(); }));
+    box.querySelectorAll("a").forEach((x) => x.addEventListener("click", () => { $("#pName").value = ""; }));
   }
   async function plLoad(first) {
     const p = PL;
@@ -535,7 +556,7 @@
     const p = PL, P = p.profile || {}, name = P.username || p.name, site = p.src === "li" ? "Lichess" : "chess.com";
     $("#pProfile").innerHTML = `<span class="av big">${P.avatar ? `<img src="${esc(P.avatar)}" alt="">` : esc(name[0].toUpperCase())}</span>
       <div><h1>${P.title ? `<span class="title-badge">${esc(P.title)}</span> ` : ""}${esc(name)} <span class="src-tag">${site}</span></h1>
-      <p class="muted">${P.url ? `<a href="${esc(P.url)}" target="_blank" rel="noopener">${t("Profile on {site}", { site })} ↗</a>` : ""}</p></div>`;
+      <p class="muted">${P.url ? `<a href="${esc(P.url)}" target="_blank" rel="noopener">${t("Profile on {site}", { site })} ${KBIcon("ext", 14)}</a>` : ""}</p></div>`;
     const pi = $("#pProfile img"); if (pi) pi.addEventListener("error", () => pi.remove());
     const names = { rapid: t("Rapid"), blitz: t("Blitz"), bullet: t("Bullet"), daily: t("Daily"), classical: t("Classical") }, rt = P.ratings || {};
     $("#pRatings").innerHTML = Object.keys(names).filter((k) => rt[k]).map((k) => `<div class="rate"><small>${names[k]}</small><b>${rt[k]}</b></div>`).join("");
@@ -546,11 +567,14 @@
       if (acc.length) out.push([t(p.src === "li" ? "Lichess accuracy" : "chess.com accuracy"), f1(acc.reduce((s, g) => s + g.acc, 0) / acc.length), t("Average of {n} games", { n: acc.length })]);
       const opp = L.filter((g) => g.oR); if (opp.length) out.push([t("Avg. opponent"), Math.round(opp.reduce((s, g) => s + g.oR, 0) / opp.length), t("rating of the opponents")]);
     }
+    $("#pFold").hidden = !out.length && !$("#pRatings").innerHTML;
     $("#pStats").innerHTML = out.map(([k, v, s]) => `<div class="stat"><small>${k}</small><b>${v}</b><small>${s}</small></div>`).join("");
     $("#pStatus").textContent = p.err || (p.loading ? t("Loading games of {u} …", { u: name }) : !L.length ? t("No games found.") : "");
+    if (!L.length) $("#pLatest").innerHTML = "";
     if (p.loading && !L.length) { $("#pGames").innerHTML = '<li class="skel"></li>'.repeat(5); $("#pMore").hidden = true; return; }
     const saved = await savedIds();
     if (PL !== p) return;
+    if (L[0]) latestCard($("#pLatest"), L[0], saved.has(L[0].id), t("Latest game of {name}", { name: esc(name) }));
     $("#pGames").innerHTML = L.slice(0, p.shown).map((g, i) => itemHtml(g, i, saved, true)).join(""); // a busy player has hundreds of games a month
     $("#pGames").querySelectorAll(".item[data-i]").forEach((b) => (b.onclick = () => startGame(p.items[+b.dataset.i])));
     $("#pMore").hidden = !(p.more || L.length > p.shown) || p.loading;
@@ -715,13 +739,31 @@
       if (current === "games") renderGamesView(); else if (current === "home") renderHome();
     }
   }
+  // Filters above your games: result, not analysed, opponent. They work on the games loaded so far.
+  let gRes = "all", gTodo = false, gQ = "";
+  const gHit = (g, saved) => (gRes === "all" || g.res === gRes) && (!gTodo || !saved.has(g.id)) && (!gQ || lc(g.opp).includes(lc(gQ)));
+  function renderFilter(n, all) {
+    const box = $("#gFilt"); box.hidden = !all;
+    if (!box.firstChild || box.dataset.lang !== KB_I18N.current()) {
+      box.dataset.lang = KB_I18N.current();
+      box.innerHTML = `<input type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${t("Search opponent")}" aria-label="${t("Search opponent")}"><div class="gseg" role="group" aria-label="${t("Result")}">${[["all", t("All")], ["w", t("Wins")], ["l", t("Losses")], ["d", t("Draws")]].map(([v, l]) => `<button type="button" data-gres="${v}">${l}</button>`).join("")}<i></i><button type="button" data-gtodo>${t("Not analysed")}</button></div><small class="muted" role="status"></small>`;
+      const inp = box.querySelector("input"); inp.value = gQ; inp.oninput = () => { gQ = inp.value.trim(); shown = 30; renderGamesView(); };
+      box.querySelectorAll("[data-gres]").forEach((b) => (b.onclick = () => { gRes = b.dataset.gres; shown = 30; renderGamesView(); }));
+      box.querySelector("[data-gtodo]").onclick = () => { gTodo = !gTodo; shown = 30; renderGamesView(); };
+    }
+    const on = (b, v) => { b.classList.toggle("on", v); b.setAttribute("aria-pressed", String(v)); };
+    box.querySelectorAll("[data-gres]").forEach((b) => on(b, b.dataset.gres === gRes)); on(box.querySelector("[data-gtodo]"), gTodo);
+    box.querySelector("small").textContent = gRes !== "all" || gTodo || gQ ? (n ? t("{n} of {m} loaded games", { n, m: all }) : t("No matches.")) : "";
+  }
   async function renderGamesView() {
     const saved = await savedIds();
     saved.forEach((id) => SAVED.add(id)); renderBulk();
     $("#gamesStatus").textContent = refreshErr || (LIST.length || refreshing ? (refreshing && !LIST.length ? t("Loading games …") : "") : t("No games found for this account."));
-    $("#games").innerHTML = LIST.slice(0, shown).map((g, i) => itemHtml(g, i, saved)).join("");
+    const hits = LIST.map((g, i) => [g, i]).filter(([g]) => gHit(g, saved));
+    renderFilter(hits.length, LIST.length);
+    $("#games").innerHTML = hits.slice(0, shown).map(([g, i]) => itemHtml(g, i, saved)).join("");
     bindItems($("#games"));
-    $("#moreBtn").hidden = !LIST.length || (shown >= LIST.length && AIDX >= ARCH.length && !LIMORE);
+    $("#moreBtn").hidden = !LIST.length || (shown >= hits.length && AIDX >= ARCH.length && !LIMORE);
     renderSaved();
   }
   async function renderSaved() {
@@ -1301,6 +1343,7 @@
     $("#acctName").textContent = [USER && "chess.com: " + USER, LIU && "Lichess: " + LIU].filter(Boolean).join(" · ");
     $("#sChess").value = USER; $("#sLichess").value = LIU; $("#acctErr").textContent = "";
     $("#sAuto").checked = !!SET.auto;
+    $("#sCalm").checked = !!KBBoard.prefs().calm; $("#calmSys").hidden = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     KBBoard.settings($("#boardPrefs"), toast);
     const n = (await dbIds()).length;
     KBEngines.box("maia", $("#sMaia"), { t, toast: (m) => toast(m) });
@@ -1312,6 +1355,85 @@
   function setTab(name) {
     document.querySelectorAll("#v-settings [data-st]").forEach((c) => (c.hidden = c.dataset.st !== name));
     document.querySelectorAll("#setTabs button").forEach((b) => { const on = b.dataset.settab === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+  }
+
+  // ---------- Quick search: pages, settings, your games and other players in one field ----------
+  const FIND_SET = [["general", ["Interface language", "Reduce animations", "Check for updates", "Show the tour again"]], ["board", ["Board", "Pieces", "Sound", "Celebrate good moves"]],
+    ["analysis", ["Analysis depth", "Speed", "Analyse my latest game when I open Rechess"]], ["account", ["chess.com account", "Lichess account", "Data on this device"]]];
+  const SET_NAMES = { general: "General", board: "Board & sound", analysis: "Analysis", account: "Account & data" };
+  function pointAt(tab, label) {
+    setTab(tab);
+    const el = [...document.querySelectorAll(`#v-settings [data-st="${tab}"] :is(b, h2, h3, label, .btn)`)].find((e) => e.textContent.trim().startsWith(label)); if (!el) return;
+    const box = tab === "board" ? el : el.closest(".card") || el;
+    box.scrollIntoView({ block: "center", behavior: KBBoard.calm() ? "auto" : "smooth" }); replay(box, "found");
+  }
+  function findAll(raw) {
+    const q = lc(raw.trim()), hit = (s) => !q || lc(s).split(/[\s,(]+/).some((w) => w.startsWith(q)) || (q.length > 2 && lc(s).includes(q));
+    const out = [], add = (group, icon, label, run, note = "") => out.push({ group, icon, label, run, note });
+    const go = (h) => () => { if (location.hash === h) route(); else location.hash = h; };
+    [["home", "Overview", "#/"], ["list", "Games", "#/games"], ["target", "Training", "#/training"], ["gear", "Settings", "#/settings"], ["daily", "Daily puzzle", "#/training/daily"], ["coach", "Coach", "#/training/coach"], ["board", "Analysis board", "#/training/board"], ["target", "Weaknesses", "#/training/weaknesses"], ["book", "Openings", "#/training/openings"], ["flag", "Endgames", "#/training/endgames"]]
+      .forEach(([i, l, h]) => hit(t(l)) && add(t("Pages"), i, t(l), go(h)));
+    if (q) {
+      FIND_SET.forEach(([tab, L]) => L.map((k) => t(k)).filter(hit).forEach((l) => add(t("Settings"), "gear", l, () => { go("#/settings")(); setTimeout(() => pointAt(tab, l), 300); }, t(SET_NAMES[tab]))));
+      LIST.filter((g) => lc(g.opp).includes(q)).slice(0, 5).forEach((g) => add(t("Games"), "swords", t("vs {opp}", { opp: g.opp }), () => startGame(g), RES()[g.res] + " · " + ago(g.ts)));
+    }
+    const pl = (s, n) => go(`#/player/${s}/${encodeURIComponent(n)}`), site = (s) => (s === "li" ? "Lichess" : "chess.com"), name = raw.trim().replace(/^@/, "");
+    recentPlayers().filter((r) => !q || lc(r.name).includes(q)).slice(0, q ? 4 : 3).forEach((r) => add(t("Players"), "user", r.name, pl(r.src, r.name), site(r.src)));
+    if (/^[A-Za-z0-9_-]{2,30}$/.test(name)) ["cc", "li"].forEach((s) => add(t("Players"), "search", name, pl(s, name), t("Look up on {site}", { site: site(s) })));
+    return out;
+  }
+  function openFind() {
+    let D = $("#find"), list = [];
+    if (!D) { D = document.createElement("dialog"); D.id = "find"; document.body.append(D); D.addEventListener("click", (e) => { if (e.target === D) D.close(); }); }
+    D.setAttribute("aria-label", t("Find anything"));
+    D.innerHTML = `<div class="find-in">${KBIcon("search", 20)}<input type="search" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${t("Page, setting, game or player")}" aria-label="${t("Find anything")}"><button type="button" class="btn small">${t("Close")}</button></div><div id="findL"></div>`;
+    const I = D.querySelector("input"), run = (i) => { const x = list[i]; if (x) { D.close(); x.run(); } };
+    const draw = () => {
+      let g = ""; list = findAll(I.value);
+      D.querySelector("#findL").innerHTML = list.map((x, i) => `${x.group !== g ? `<p>${esc((g = x.group))}</p>` : ""}<button type="button" data-i="${i}">${KBIcon(x.icon, 19)}<b>${esc(x.label)}</b>${x.note ? `<small>${esc(x.note)}</small>` : ""}</button>`).join("") || `<p>${t("Nothing found.")}</p>`;
+    };
+    I.oninput = draw; I.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); run(0); } };
+    D.querySelector(".btn").onclick = () => D.close();
+    D.querySelector("#findL").onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) run(+b.dataset.i); };
+    draw(); D.showModal(); I.focus();
+  }
+
+  // ---------- New versions of the app ----------
+  // sw.js keeps the app on the device. An installed app can stay open for weeks, so it asks for a new version whenever it comes
+  // back to the front. The new files need a reload: at once when nothing is going on, otherwise with a tap on the line at the top.
+  let SW = null, swNew = false, swAsked = 0, hadSw = false;
+  const idle = () => TABS.includes(current) && !run && !bulk && !TRAINING.isOpen() && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "") && !document.querySelector("dialog[open], .w-list.editing");
+  function newVersion() {
+    if (swNew) return; swNew = true;
+    const n = document.createElement("button"); n.type = "button"; n.className = "newver"; n.innerHTML = `${KBIcon("refresh", 18)}<b>${t("New version ready")}</b><span>${t("Reload")}</span>`;
+    n.onclick = () => location.reload(); document.body.append(n);
+  }
+  function watchSw(reg) {
+    SW = reg; swAsked = Date.now();
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return;
+      if (swNew) { if (idle()) location.reload(); return; }
+      if (Date.now() - swAsked > 6e5) { swAsked = Date.now(); reg.update().catch(() => {}); }
+    });
+  }
+  async function checkUpdate() {
+    const b = $("#updCheck"); if (b.dataset.busy) return; b.dataset.busy = "1";
+    const set = (cls, icon, text) => { b.className = "btn primary upd-check " + cls; b.innerHTML = KBIcon(icon, 18) + `<span>${text}</span>`; }, pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    if (swNew) { location.reload(); return; }
+    set("busy", "refresh", t("Checking …"));
+    try {
+      if (!SW) throw 0;
+      const [reg] = await Promise.all([SW.update(), pause(700)]);
+      const w = (reg || SW).installing || SW.installing || SW.waiting;
+      if (w || swNew) { // the new files are being fetched; the reload follows when they are complete
+        set("busy", "refresh", t("Loading the new version …"));
+        for (let i = 0; i < 120 && !swNew && (!w || w.state !== "redundant"); i++) await pause(500);
+        if (swNew) { location.reload(); return; }
+        throw 0;
+      }
+      set("ok", "check", t("Up to date")); await pause(3500);
+    } catch { toast(t("Could not check for updates. Try again when you are online.")); }
+    set("", "refresh", t("Check for updates")); delete b.dataset.busy;
   }
 
   // ---------- Rechess extension bridge (desktop browsers with the extension installed) ----------
@@ -1445,6 +1567,11 @@
     });
     acctField("#sChess", "cc"); acctField("#sLichess", "li");
     $("#refreshBtn").onclick = () => refresh(true);
+    $("#pName").addEventListener("input", renderRecent);
+    $("#findBtn").onclick = openFind;
+    $("#sCalm").onchange = (e) => { KBBoard.setPrefs({ calm: e.target.checked }); toast(t("Saved")); };
+    window.addEventListener("kb-prefs", () => { $("#sCalm").checked = !!KBBoard.prefs().calm; });
+    $("#updCheck").onclick = checkUpdate;
     $("#pSearch").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (window.KBTTT && KBTTT.USER.test($("#pName").value)) { // a Take Take Take profile: the player's Lichess account
@@ -1634,7 +1761,9 @@
 
   // a little later: the offline copy (with the engine, 1.2 MB) must not compete with the first page load
   if ("serviceWorker" in navigator && location.protocol === "https:") {
-    const reg = () => setTimeout(() => navigator.serviceWorker.register("sw.js").catch(() => {}), 2000);
+    const reg = () => setTimeout(() => navigator.serviceWorker.register("sw.js").then(watchSw).catch(() => {}), 2000);
+    hadSw = !!navigator.serviceWorker.controller; // the very first copy is no new version
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadSw) newVersion(); hadSw = true; });
     if (document.readyState === "complete") reg(); else window.addEventListener("load", reg, { once: true });
   }
 })();

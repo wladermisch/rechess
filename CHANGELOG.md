@@ -19,6 +19,9 @@
 - Fixed: the menu at the top moved sideways between pages with and without a scrollbar.
 - Calmer look: one set of icons instead of emojis, flat surfaces, a single line for news, shorter texts in the settings with fine-tuning under "Advanced".
 - Training: an analysis board. Play the moves of both sides yourself; every position is evaluated while you play, each move gets its symbol and an arrow shows the best move. A PGN, moves or a FEN can be pasted to replay a game, and trying another move keeps the game to go back to.
+- Phone app, now with what the dashboard has: quick search at the top, the analysis board for your latest game, filters for your games (result, not analysed, opponent), the latest game first on another player's page, suggestions while you type a player's name, filled or see-through widgets, and hidden widgets at the bottom while customising.
+- Phone app, more motion: pages slide in from the side of their tab, charts draw themselves and numbers count up when a widget is first seen, the tab icons hop. "Reduce animations" in the settings turns all of it off.
+- Phone app: it looks for a new version when you come back to it, not only when it starts, and shows when one is ready. "Check for updates" in the settings does it at once.
 - Web app: the "Account & data" tab in the settings of the phone layout is translated again.
 
 ## 2.1.0

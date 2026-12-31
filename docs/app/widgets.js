@@ -1,7 +1,7 @@
 // Overview widgets for the phone app: the same cards as on the computer dashboard, in one column. "Customise" works
-// on the widgets themselves: hidden ones stay greyed out in their place, each has move, hide and settings buttons,
+// on the widgets themselves: what the overview does not show waits below it, each has move, hide and settings buttons,
 // and they can be dragged by their bar. Kept in localStorage: kb-mwidgets (order, on/off, settings of each widget),
-// kb-mperiod (the period of the overview), kb-mgoal (the rating goal).
+// kb-mlook (see-through or filled), kb-mperiod (the period of the overview), kb-mgoal (the rating goal).
 window.KBWidgets = (() => {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -211,12 +211,24 @@ window.KBWidgets = (() => {
   }
 
   // ---------- the overview and customising ----------
+  const LOOKS = ["panel", "clear"], look = () => (LS.get("kb-mlook", "") === "clear" ? "clear" : "panel"), LOOK_NAME = (l) => (l === "clear" ? t("Transparent") : t("Filled"));
+  const isClear = (w) => (w.look || look()) === "clear";
+  // Charts draw themselves and numbers count up when a widget is seen for the first time on a visit of the page
+  let seen = new Set(), watch = null;
+  const fresh = () => { seen = new Set(); };
+  function reveal(slots, countUp) {
+    if (watch) watch.disconnect();
+    const show = (el) => { seen.add(el.dataset.wid); el.classList.add("seen"); if (countUp) el.querySelectorAll(".w-kpis, .w-bars, .w-rows").forEach(countUp); };
+    if (REDUCED() || !window.IntersectionObserver) { slots.forEach((el) => el.classList.add("seen")); return; }
+    watch = new IntersectionObserver((L) => L.forEach((e) => { if (e.isIntersecting) { watch.unobserve(e.target); show(e.target); } }), { threshold: 0.25 });
+    slots.filter((el) => !el.classList.contains("seen")).forEach((el) => watch.observe(el));
+  }
   let customizing = false, dragging = false, pending = null;
   const REDUCED = () => KBBoard.calm();
-  const ebar = (w, i, n) => {
+  const ebar = (w, i, n) => { // i < 0: below the line, not on the overview
     const d = MAP[w.id];
     return `<span class="grip" aria-hidden="true">⠿</span><b>${t(d.name)}</b>${w.on ? "" : `<span class="w-offtag">${t("hidden")}</span>`}
-      <span class="w-ctl">${w.on && OPTS[w.id] ? `<button class="icon" data-wopt aria-label="${t("Widget settings")}">${KBIcon("gear", 17)}</button>` : ""}<button class="icon" data-wmove="-1" ${i === 0 ? "disabled" : ""} aria-label="${t("Move up")}">↑</button><button class="icon" data-wmove="1" ${i === n - 1 ? "disabled" : ""} aria-label="${t("Move down")}">↓</button>
+      <span class="w-ctl">${w.on ? `<button class="icon" data-wopt aria-label="${t("Widget settings")}">${KBIcon("gear", 17)}</button>` : ""}${i < 0 ? "" : `<button class="icon" data-wmove="-1" ${i === 0 ? "disabled" : ""} aria-label="${t("Move up")}">${KBIcon("up", 17)}</button><button class="icon" data-wmove="1" ${i === n - 1 ? "disabled" : ""} aria-label="${t("Move down")}">${KBIcon("down", 17)}</button>`}
       ${w.on ? `<button class="icon" data-whide aria-label="${t("Hide")}">${KBIcon("close", 16)}</button>` : `<button class="btn small primary" data-wshow>+ ${t("Show")}</button>`}</span>`;
   };
   const placeholder = (id) => card(t(MAP[id].name), `<p class="muted">${t(MAP[id].desc)}</p><p class="muted">${t("Nothing to show here yet.")}</p>`);
@@ -224,25 +236,38 @@ window.KBWidgets = (() => {
   function render(box, data) {
     const draw = () => {
       const o = order(), W = build(data.games, data.ratings), n = data.games.length;
-      const slots = o.map((w, i) => {
-        if (!customizing) return w.on && W[w.id] ? `<div class="w-slot" data-wid="${w.id}">${W[w.id]}</div>` : "";
-        return `<div class="w-slot editing${w.on ? "" : " off"}" data-wid="${w.id}"><div class="w-ebar">${ebar(w, i, o.length)}</div><div class="w-body">${W[w.id] || placeholder(w.id)}</div></div>`;
-      }).join("");
+      const up = o.filter((w) => w.on && W[w.id]), rest = customizing ? o.filter((w) => !up.includes(w)) : [];
+      const one = (w, i) => (!customizing ? `<div class="w-slot${isClear(w) ? " clear" : ""}${seen.has(w.id) ? " seen" : ""}" data-wid="${w.id}">${W[w.id]}</div>`
+        : `<div class="w-slot editing${w.on ? "" : " off"}${isClear(w) ? " clear" : ""}" data-wid="${w.id}"${W[w.id] ? "" : " data-empty"}><div class="w-ebar">${ebar(w, i, up.length)}</div><div class="w-body">${W[w.id] || placeholder(w.id)}</div></div>`);
+      const slots = up.map(one).join("") + (customizing ? `<div class="w-low${rest.length ? "" : " none"}">${t("Not on the overview")}</div>` + rest.map((w) => one(w, -1)).join("") : "");
       box.innerHTML = `<div class="w-head"><h2>${t("Overview")}</h2>
         <select class="w-period" data-wperiod aria-label="${t("Period")}">${PERIODS().map(([v, l]) => `<option value="${v}" ${v === period() ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
         <span class="muted">${n ? t(n === 1 ? "{n} game" : "{n} games", { n: listFor(data.games, period()).length }) : ""}</span>
         <button class="btn small${customizing ? " primary" : ""}" data-wcust>${customizing ? t("Done") : t("Customise")}</button></div>
-        ${customizing ? `<p class="hint w-chint">${t("Drag a widget by its bar to move it. Hidden widgets stay greyed out in their place: “Show” brings one back, ✕ takes one away.")} <button class="btn small" data-wreset>${t("Reset")}</button></p>` : ""}
+        ${customizing ? `<p class="hint w-chint">${t("Drag a widget by its bar to move it. Hidden widgets wait at the bottom: “Show” brings one back.")} <button class="btn small" data-wreset>${t("Reset")}</button></p><div class="w-looks"><span class="muted">${t("Surface")}</span><div class="gseg" role="group" aria-label="${t("Surface")}">${LOOKS.map((l) => `<button type="button" data-wlook="${l}" class="${l === look() ? "on" : ""}" aria-pressed="${l === look()}">${LOOK_NAME(l)}</button>`).join("")}</div></div>` : ""}
         <div class="w-list${customizing ? " editing" : ""}">${slots || (data.loading ? `<div class="skel big" role="status" aria-label="${t("Loading your games …")}"></div>` : `<p class="hint">${t("No games in this period.")}</p>`)}</div>`;
-      bind();
+      bind(); if (!customizing) reveal(slotsNow(), data.countUp);
     };
     const q = (s) => box.querySelector(s);
     const list = () => q(".w-list");
     const slotsNow = () => [...list().querySelectorAll(":scope > .w-slot")];
     const saveOrder = (o) => LS.set("kb-mwidgets", o);
     // the order as it stands on the page, with each widget's settings
-    const saveFromPage = () => { const by = Object.fromEntries(order().map((w) => [w.id, w])); saveOrder(slotsNow().map((el) => by[el.dataset.wid])); };
-    const fixArrows = () => slotsNow().forEach((el, i, L) => { const [up, dn] = el.querySelectorAll("[data-wmove]"); if (up) up.disabled = i === 0; if (dn) dn.disabled = i === L.length - 1; });
+    const head = () => q(".w-low"), low = (el) => !!(head().compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING), tops = () => slotsNow().filter((e) => !low(e));
+    // those below the line keep their place in the order
+    const saveFromPage = () => {
+      const o = order(), by = Object.fromEntries(o.map((w) => [w.id, w])), ids = tops().map((el) => el.dataset.wid);
+      o.forEach((w, i) => { if (!ids.includes(w.id)) ids.splice(i ? ids.indexOf(o[i - 1].id) + 1 : 0, 0, w.id); });
+      saveOrder(ids.map((id) => by[id]));
+    };
+    // above or below the line, depending on whether the overview shows it
+    const sort = (el) => {
+      const o = order(), at = (e) => o.findIndex((w) => w.id === e.dataset.wid), down = !o[at(el)].on || "empty" in el.dataset;
+      if (down && !low(el)) list().append(el);
+      if (!down && low(el)) list().insertBefore(el, tops().find((e) => at(e) > at(el)) || head());
+      head().classList.toggle("none", tops().length === slotsNow().length);
+    };
+    const fixArrows = () => tops().forEach((el, i, L) => { const [up, dn] = el.querySelectorAll("[data-wmove]"); if (up) up.disabled = i === 0; if (dn) dn.disabled = i === L.length - 1; });
     const flip = (change, keep) => {
       const L = slotsNow(), before = new Map(L.map((e) => [e, e.getBoundingClientRect()]));
       change();
@@ -253,7 +278,8 @@ window.KBWidgets = (() => {
     const redrawSlot = (el) => {
       const o = order(), i = o.findIndex((w) => w.id === el.dataset.wid), w = o[i], W = build(data.games, data.ratings);
       el.classList.toggle("off", !w.on);
-      el.querySelector(".w-ebar").innerHTML = ebar(w, slotsNow().indexOf(el), o.length);
+      el.classList.toggle("clear", isClear(w));
+      el.querySelector(".w-ebar").innerHTML = ebar(w, tops().indexOf(el), tops().length);
       el.querySelector(".w-body").innerHTML = W[w.id] || placeholder(w.id);
       bindSlot(el);
     };
@@ -263,9 +289,10 @@ window.KBWidgets = (() => {
       if (old) { old.remove(); return; }
       const cur = opt(id), boxO = document.createElement("div");
       boxO.className = "w-opt";
-      boxO.innerHTML = OPTS[id]().map(([k, label, ch]) => `<label><span>${esc(label)}</span><select data-k="${k}">${ch.map(([v, l]) => `<option value="${esc(String(v))}" ${String(v) === String(cur[k]) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`).join("");
+      boxO.innerHTML = (OPTS[id] ? OPTS[id]() : []).map(([k, label, ch]) => `<label><span>${esc(label)}</span><select data-k="${k}">${ch.map(([v, l]) => `<option value="${esc(String(v))}" ${String(v) === String(cur[k]) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`).join("") + `<label><span>${t("Surface")}</span><select data-look>${[["", t("Like all widgets")], ...LOOKS.map((l) => [l, LOOK_NAME(l)])].map(([v, l]) => `<option value="${v}" ${v === ((order().find((w) => w.id === id) || {}).look || "") ? "selected" : ""}>${l}</option>`).join("")}</select></label>`;
       el.querySelector(".w-ebar").after(boxO);
-      boxO.querySelectorAll("select").forEach((sel) => (sel.onchange = () => {
+      boxO.querySelector("[data-look]").onchange = (e) => { const v = e.target.value; setW(id, ({ look: _, ...w }) => (v ? { ...w, look: v } : w)); el.classList.toggle("clear", (v || look()) === "clear"); };
+      boxO.querySelectorAll("select[data-k]").forEach((sel) => (sel.onchange = () => {
         const def = OPTS[id]().find(([k]) => k === sel.dataset.k), v = typeof def[3] === "number" ? +sel.value : sel.value;
         setW(id, (w) => { const o2 = { ...(w.opt || {}), [sel.dataset.k]: v }; if (String(v) === String(def[3])) delete o2[sel.dataset.k]; const x = { ...w, opt: o2 }; if (!Object.keys(o2).length) delete x.opt; return x; });
         if (data.onNeed) data.onNeed(need()); // a longer period may need older games
@@ -275,11 +302,11 @@ window.KBWidgets = (() => {
     function bindSlot(el) {
       const b = (sel, fn) => { const x = el.querySelector(sel); if (x) x.onclick = (e) => { e.stopPropagation(); fn(); }; };
       b("[data-wopt]", () => options(el));
-      b("[data-whide]", () => { const op = el.querySelector(".w-opt"); if (op) op.remove(); setW(el.dataset.wid, (w) => ({ ...w, on: false })); redrawSlot(el); });
-      b("[data-wshow]", () => { setW(el.dataset.wid, (w) => ({ ...w, on: true })); redrawSlot(el); if (data.onNeed) data.onNeed(need()); });
+      b("[data-whide]", () => { const op = el.querySelector(".w-opt"); if (op) op.remove(); setW(el.dataset.wid, (w) => ({ ...w, on: false })); flip(() => { sort(el); redrawSlot(el); }); fixArrows(); });
+      b("[data-wshow]", () => { setW(el.dataset.wid, (w) => ({ ...w, on: true })); flip(() => { sort(el); redrawSlot(el); }); fixArrows(); if (data.onNeed) data.onNeed(need()); });
       el.querySelectorAll("[data-wmove]").forEach((x) => (x.onclick = (e) => {
         e.stopPropagation();
-        const dir = +x.dataset.wmove, L = slotsNow(), i = L.indexOf(el), other = L[i + dir]; if (!other) return;
+        const dir = +x.dataset.wmove, L = tops(), i = L.indexOf(el), other = L[i + dir]; if (!other) return;
         flip(() => list().insertBefore(el, dir < 0 ? other : other.nextElementSibling)); fixArrows(); saveFromPage();
       }));
     }
@@ -323,12 +350,17 @@ window.KBWidgets = (() => {
       list().insertBefore(d.el, d.hole); d.hole.remove(); d.el.classList.remove("lifted"); d.el.removeAttribute("style");
       const to = d.el.getBoundingClientRect();
       if (!REDUCED()) d.el.animate([{ transform: `translateY(${from.top - to.top}px) scale(1.02)` }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(.2,.8,.2,1)" });
-      fixArrows(); saveFromPage();
+      // dropped below the line: hidden; pulled up from there: shown
+      if (!("empty" in d.el.dataset)) setW(d.el.dataset.wid, (w) => ({ ...w, on: !low(d.el) }));
+      saveFromPage(); sort(d.el); redrawSlot(d.el); fixArrows();
       if (pending) { const f = pending; pending = null; setTimeout(f, 250); } // the app wanted to draw meanwhile (new games)
     }
     function noScroll(e) { e.preventDefault(); }
     function bind() {
-      q("[data-wcust]").onclick = () => { customizing = !customizing; draw(); };
+      q("[data-wcust]").onclick = (e) => { // the row with the button stays where it is on the screen
+        const y = e.currentTarget.getBoundingClientRect().top; customizing = !customizing; draw(); scrollBy(0, q("[data-wcust]").getBoundingClientRect().top - y);
+      };
+      box.querySelectorAll("[data-wlook]").forEach((b) => (b.onclick = () => { LS.set("kb-mlook", b.dataset.wlook); const op = q(".w-opt"); if (op) op.remove(); draw(); }));
       q("[data-wperiod]").onchange = (e) => { LS.set("kb-mperiod", e.target.value); if (data.onNeed) data.onNeed(need()); draw(); };
       const rs = q("[data-wreset]"); if (rs) rs.onclick = () => { LS.set("kb-mwidgets", null); draw(); };
       if (customizing) slotsNow().forEach((el) => {
@@ -350,5 +382,5 @@ window.KBWidgets = (() => {
     if (dragging) { pending = () => render(box, data); return; } // a drag is under way: draw when it ends
     draw();
   }
-  return { render, need };
+  return { render, need, fresh };
 })();

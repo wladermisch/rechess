@@ -368,5 +368,12 @@
     book: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M2.800 5.200C6 4 9.300 4.400 12 6.400c2.700-2 6-2.400 9.200-1.200V19c-3.200-1.200-6.500-.8-9.200 1.200C9.300 18.200 6 17.800 2.800 19z"/><path stroke="#a88865" stroke-width="1.600" d="M12 7v12.500"/></svg>`,
     miss: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#fff" stroke-width="3.400" stroke-linecap="round" d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg>`,
   };
-  window.FGRCore = { ICON, SITE, ideas, classify, classifyMove, moveAcc, meanAcc, sanOfUci, packReview, packShare, unpackShare, toPgn, counts, moments, phases, wp, effCp, wpStm, openEngine, analyseGame, fenKey, needDepth, cacheGet, cachePut, cacheTrim };
+  // what is known about a game, for the analysis board: names, ratings, result, date, time control, how it ended, accuracy
+  function gameInfo(H, acc) {
+    const o = { w: H.White, b: H.Black, wr: H.WhiteElo, br: H.BlackElo, r: H.Result, d: H.UTCDate || H.Date, tc: H.TimeControl, end: H.Termination, aw: acc && acc.w, ab: acc && acc.b };
+    return Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== "" && !/^\?/.test(v)).map(([k, v]) => [k, String(v).slice(0, 80)]));
+  }
+  // as part of an address: letters, digits, - and _ only
+  const packInfo = (o) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  window.FGRCore = { gameInfo, packInfo, ICON, SITE, ideas, classify, classifyMove, moveAcc, meanAcc, sanOfUci, packReview, packShare, unpackShare, toPgn, counts, moments, phases, wp, effCp, wpStm, openEngine, analyseGame, fenKey, needDepth, cacheGet, cachePut, cacheTrim };
 })();

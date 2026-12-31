@@ -97,7 +97,7 @@
   let current = "home", backTo = "#/", countNext = true; // countNext: the ratings count up when the home page comes into view
   // numbers count up from zero (once per visit of a page), unless reduced motion is asked for
   function countUp(root) {
-    if (!root || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!root || KBBoard.calm()) return;
     root.querySelectorAll("b").forEach((el) => {
       const m = /^(\d+)$/.exec(el.textContent.trim()); if (!m) return;
       const end = +m[1], t0 = performance.now(), dur = 650;
@@ -299,14 +299,11 @@
       renderWidgets.tried = key;
       loadHist().then(() => current === "home" && renderWidgets());
     };
-    // what is new in 2.0, once, above the overview
+    // one line about what is new, until it is closed
     let nb = $("#mnews");
     if (!nb) { nb = document.createElement("div"); nb.id = "mnews"; box.before(nb); }
-    nb.innerHTML = LS.get("kb-news", "") === "2.0" ? "" : `<section class="card m-news"><div class="m-news-num" aria-hidden="true">2.0</div>
-      <div><small class="muted">${t("New in Rechess")}</small><h2>${t("The overview, like on the computer")}</h2>
-      <ul>${[t("All widgets of the computer dashboard, with their settings."), t("Customise right on the widgets: drag them by their bar, hide them, set them up."), t("Each widget can have its own period, up to a year."), t("On the computer: sync your settings between devices.")].map((x) => `<li>${x}</li>`).join("")}</ul>
-      <button class="btn small primary" data-mnews>${t("Got it")}</button></div></section>`;
-    const nx = nb.querySelector("[data-mnews]"); if (nx) nx.onclick = () => { LS.set("kb-news", "2.0"); nb.innerHTML = ""; };
+    nb.innerHTML = LS.get("kb-news", "") === "2.2" ? "" : `<section class="m-news"><p><b>${t("New")}</b> ${t("Livelier board, tones for good moves, and one page for all exercises.")}</p><button class="icon" data-mnews aria-label="${t("Close")}">${KBIcon("close", 18)}</button></section>`;
+    const nx = nb.querySelector("[data-mnews]"); if (nx) nx.onclick = () => { LS.set("kb-news", "2.2"); nb.innerHTML = ""; };
     KBWidgets.render(box, { games: histNow(), ratings, loading: histLoading || refreshing, onNeed, toast });
     onNeed(KBWidgets.need());
   }
@@ -652,7 +649,7 @@
       get: async () => { const db = await DESK; return db ? dreq(db.transaction("kv").objectStore("kv").get("train")) : LS.get("kb-train", null); },
       set: async (v) => { const db = await DESK; if (db) db.transaction("kv", "readwrite").objectStore("kv").put(v, "train"); else LS.set("kb-train", v); },
     },
-    go: (sub) => goTraining(sub),
+    games: histNow, go: (sub) => goTraining(sub),
     background,
   });
   function goTraining(sub) { const h = "#/training/" + sub; if (location.hash === h) renderTraining(sub); else location.hash = h; }
@@ -909,7 +906,7 @@
     const { rec, flipped } = V, H = rec.headers || {};
     const side = (c) => {
       const name = c === "w" ? H.White : H.Black, elo = c === "w" ? H.WhiteElo : H.BlackElo, acc = rec.acc[c];
-      return `<span class="sw ${c}"></span><b class="pn">${esc(name || (c === "w" ? t("White") : t("Black")))}</b>${elo ? `<small>(${esc(elo)})</small>` : ""}<span class="pacc" data-c="${c}"><small>${t("Accuracy")}</small> <b>${f1(acc)}</b></span>`;
+      return `<span class="sw ${c}"></span><b class="pn">${esc(name || (c === "w" ? t("White") : t("Black")))}</b>${elo ? `<small>(${esc(elo)})</small>` : ""}<span class="mat" data-m="${c}"></span><span class="pacc" data-c="${c}"><small>${t("Accuracy")}</small> <b>${f1(acc)}</b></span>`;
     };
     $("#pbTop").innerHTML = side(flipped ? "w" : "b");
     $("#pbBot").innerHTML = side(flipped ? "b" : "w");
@@ -1031,7 +1028,7 @@
     const from = V.ply;
     V.ply = Math.max(0, Math.min(V.rec.moves.length, p));
     const step = V.ply - from;
-    renderBoard(Math.abs(step) === 1 ? step : 0, anim); if (step > 0 || step < -1) celebrate(); renderInfo(); // also after a jump, not when going one move back
+    renderBoard(Math.abs(step) === 1 ? step : 0, anim); if (step > 0 || step < -1) celebrate(); renderInfo(); if (step > 0 && V.ply === V.rec.moves.length) finishGame(); // also after a jump, not when going one move back
     if (Math.abs(step) === 1) { const m = V.rec.moves[step > 0 ? V.ply - 1 : from - 1]; KBBoard.sound(KBBoard.sndFor(m, /[+#]/.test(m.san))); }
   }
   // ---------- Board (board.js, shared with Training) ----------
@@ -1073,10 +1070,59 @@
     renderDecor();
     fitDesk(); // cheap, and right after the review appears the first measurement can come too early
   }
-  // the effect of a special move (brilliant, great ...) on the board
+  // the effect of a special move (brilliant, great ...) on the board, with rising tones on a run of good moves of the side below
   function celebrate() {
-    const s = view();
-    if (s.mv && CLS[s.cls]) BOARD.celebrate(s.mv.to, s.cls, CLS[s.cls].col);
+    const s = view(), mine = s.mv && moverOf(s) === (V.flipped ? "b" : "w");
+    if (s.mv && CLS[s.cls]) BOARD.celebrate(s.mv.to, s.cls, CLS[s.cls].col, { run: mine ? goodRun() : 0, quiet: !mine && s.cls !== "brilliant" });
+  }
+  const moverOf = (s) => (s.fen.split(" ")[1] === "w" ? "b" : "w"); // who made the move that led to this position
+  // How many strong moves in a row the side that has just moved has played. Theory and merely good moves neither count nor end the run.
+  const STRONG = ["best", "excellent", "great", "brilliant"], NEUTRAL = ["book", "good"];
+  function goodRun(list = V.vr ? V.vr.cls.slice(0, V.vr.i) : V.rec.cls.slice(0, V.ply)) {
+    if (!STRONG.includes(list[list.length - 1])) return 0;
+    let n = 0;
+    for (let i = list.length - 1; i >= 0; i -= 2) { if (STRONG.includes(list[i])) n++; else if (!NEUTRAL.includes(list[i])) break; }
+    return n;
+  }
+  // The last move of a game you won: paper over the board and a line about how you played
+  function finishGame() {
+    const { rec } = V, H = rec.headers || {}, c = isMe(H.White) ? "w" : isMe(H.Black) ? "b" : null;
+    if (!c || H.Result !== (c === "w" ? "1-0" : "0-1")) return;
+    BOARD.confetti(); KBBoard.sound("win");
+  }
+  function finishText() {
+    const { rec } = V, H = rec.headers || {}, c = isMe(H.White) ? "w" : isMe(H.Black) ? "b" : null;
+    if (!c || rec.acc[c] == null) return "";
+    let best = 0;
+    rec.cls.forEach((_, i) => { if ((i % 2 ? "b" : "w") === c) best = Math.max(best, goodRun(rec.cls.slice(0, i + 1))); });
+    const won = H.Result === (c === "w" ? "1-0" : "0-1"), v = { a: f1(rec.acc[c]), n: best };
+    return won ? t("Won with {a} accuracy. Longest run: {n} strong moves.", v) : t("{a} accuracy. Longest run: {n} strong moves.", v);
+  }
+  // ---------- Numbers that count to their new value, bars that flash on a big swing ----------
+  function roll(el, text) {
+    const to = parseFloat(text), from = parseFloat(el.textContent), num = /^-?\d+(\.\d+)?$/;
+    cancelAnimationFrame(el._roll);
+    if (KBBoard.calm() || document.hidden || !num.test(text) || !num.test(el.textContent) || to === from) { el.textContent = text; return; }
+    const t0 = performance.now() + KBBoard.untilLanding() * 0.6, dec = (text.split(".")[1] || "").length;
+    const step = (now) => {
+      const k = Math.max(0, Math.min(1, (now - t0) / 380));
+      el.textContent = k < 1 ? (from + (to - from) * (1 - Math.pow(1 - k, 3))).toFixed(dec) : text;
+      if (k < 1) el._roll = requestAnimationFrame(step);
+    };
+    el._roll = requestAnimationFrame(step);
+  }
+  // starts a CSS animation again
+  const replay = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+  // Pieces one side has more than the other, next to the name of the side that won them (like a small tray), and the lead in points
+  function trays(fen) {
+    const n = {}, VAL = { q: 9, r: 5, b: 3, n: 3, p: 1 }, set = KBBoard.prefs().pieces;
+    for (const ch of fen.split(" ")[0]) if (/[a-z]/i.test(ch)) n[ch] = (n[ch] || 0) + 1;
+    let lead = 0; Object.keys(VAL).forEach((k) => (lead += VAL[k] * ((n[k.toUpperCase()] || 0) - (n[k] || 0))));
+    document.querySelectorAll(".pbar .mat").forEach((el) => {
+      const w = el.dataset.m === "w", foe = w ? "b" : "w", pts = w ? lead : -lead;
+      const h = Object.keys(VAL).map((k) => { const d = ((n[k.toUpperCase()] || 0) - (n[k] || 0)) * (w ? 1 : -1); return d > 0 ? `<span>${`<img src="pieces/${set}/${foe}${k.toUpperCase()}.svg" alt="" width="17" height="17">`.repeat(Math.min(d, 8))}</span>` : ""; }).join("") + (pts > 0 ? `<b>+${pts}</b>` : "");
+      if (el._h !== h) { el._h = h; el.innerHTML = h; }
+    });
   }
   // last move, symbol, green arrow and yellow idea arrows of the position on the board
   function renderDecor() {
@@ -1176,9 +1222,13 @@
     $("#evalFill").style.height = (w * 100).toFixed(1) + "%";
     const atBottom = (w >= 0.5) !== V.flipped;
     const et = $("#evalTxt");
-    et.textContent = txt.replace("+", "");
+    roll(et, txt.replace("+", ""));
+    if (V.w != null && Math.abs(w - V.w) > 0.18) [bar, $(".hbar")].forEach((e) => { e.classList.toggle("up", w > V.w); replay(e, "swing"); });
+    V.w = w; trays(s.fen);
     et.className = (atBottom ? "bottom " : "top ") + (w >= 0.5 ? "on-light" : "on-dark");
     // coach
+    const run = c && moverOf(s) === (V.flipped ? "b" : "w") ? goodRun() : 0;
+    const runTag = run >= 3 ? `<span class="run">${KBIcon("flame", 15)}${t("{n} in a row", { n: run })}</span>` : "";
     let html;
     if (!mv) html = `<span class="muted">${t("Starting position. Use the arrows or tap a move.")}</span>`;
     else if (V.vr) {
@@ -1187,7 +1237,7 @@
       const better = c && best && best.uci !== uciOf(mv) && !["book", "best", "brilliant", "great"].includes(c) ? t("Better was {move}", { move: `<b>${esc(sanOf(s.before, best.uci))}</b>`}) : "";
       const sub = idea || better ? `<div class="sub">${[idea && `<span class="idea">${esc(idea)}</span>`, better].filter(Boolean).join(" · ")}</div>` : "";
       const line = vr.moves.map((m, k) => { const p = vr.base + k, num = m.color === "w" ? `${Math.floor(p / 2) + 1}. ` : k === 0 ? `${Math.floor(p / 2) + 1}… ` : ""; return `<button type="button" data-vi="${k + 1}"${k + 1 === vr.i ? ' class="on"' : ""}>${num}${esc(m.san)}</button>`; }).join("");
-      html = `<div><b>${esc(mv.san)}</b>${info ? ` <span class="tag" style="background:${info.col}">${info.name}</span>` : s.pos ? "" : ` <span class="calc">${t("Calculating …")}</span>`}${txt ? ` <span class="pill">${esc(txt.replace("+", ""))}</span>` : ""}</div>${sub}<div class="varline"><span class="vl">${t("Your line")}:</span>${line}<button type="button" class="varback">${t("Back to game")}</button></div>`;
+      html = `<div>${runTag}<b class="san">${esc(mv.san)}</b>${info ? ` <span class="tag" style="background:${info.col}">${info.name}</span>` : s.pos ? "" : ` <span class="calc">${t("Calculating …")}</span>`}${txt ? ` <span class="pill">${esc(txt.replace("+", ""))}</span>` : ""}</div>${sub}<div class="varline"><span class="vl">${t("Your line")}:</span>${line}<button type="button" class="varback">${t("Back to game")}</button></div>`;
     } else {
       const info = c ? CLS[c] : null;
       let sub = "";
@@ -1200,9 +1250,15 @@
       else if (idea || better) sub = `<div class="sub">${[idea && `<span class="idea">${esc(idea)}</span>`, better].filter(Boolean).join(" · ")}</div>`;
       // the result stands at the right of the move line, so the bubble keeps its height at the last move
       const res = ply === rec.moves.length && (rec.headers || {}).Result ? `<span class="res">${esc(rec.headers.Result)}</span>` : "";
-      html = `<div>${res}<b>${esc(mv.san)}</b>${info ? ` <span class="tag" style="background:${info.col}">${info.name}</span>` : ""}${txt ? ` <span class="pill">${esc(txt.replace("+", ""))}</span>` : ""}</div>${sub}`;
+      if (ply === rec.moves.length) { const f = finishText(); if (f) sub = `<div class="sub fin">${f}</div>`; }
+      html = `<div>${res || runTag}<b class="san">${esc(mv.san)}</b>${info ? ` <span class="tag" style="background:${info.col}">${info.name}</span>` : ""}${txt ? ` <span class="pill">${esc(txt.replace("+", ""))}</span>` : ""}</div>${sub}`;
     }
-    $("#bubble").innerHTML = html;
+    const bub = $("#bubble"), key = [ply, V.vr ? V.vr.i : "", c].join();
+    bub.innerHTML = html;
+    if (V.bub !== key) { // a new move, not the same one drawn again
+      V.bub = key; bub.style.setProperty("--land", Math.round(KBBoard.untilLanding()) + "ms"); bub.style.setProperty("--c", c ? CLS[c].col : "transparent");
+      bub.classList.toggle("wow", ["brilliant", "great", "blunder"].includes(c)); replay(bub, "fresh");
+    }
     $("#bubble").querySelectorAll("[data-vi]").forEach((b) => (b.onclick = () => goVar(+b.dataset.vi)));
     const vb = $("#bubble .varback"); if (vb) vb.onclick = leaveVar;
     // like chess.com: the opening reached so far stands above the moves and follows every move
@@ -1216,7 +1272,7 @@
     document.querySelectorAll("#moves .mv, #strip .mv").forEach((b) => b.classList.toggle("on", +b.dataset.ply === ply));
     const hb = $(".hbar"); hb.classList.toggle("flipped", V.flipped);
     $("#hFill").style.width = (w * 100).toFixed(1) + "%";
-    $("#hTxt").textContent = txt.replace("+", "");
+    roll($("#hTxt"), txt.replace("+", ""));
     // text sits on the larger side; dark on the light fill, light on the dark rest
     const fillLeft = !V.flipped, onFill = w >= 0.5, txtLeft = onFill === fillLeft;
     $("#hTxt").className = (txtLeft ? "left " : "right ") + (onFill ? "on-light" : "on-dark");
@@ -1225,7 +1281,7 @@
     const centre = (box, el, x) => { const b = box.getBoundingClientRect(), r = el.getBoundingClientRect(); if (x) box.scrollLeft += r.left - b.left - box.clientWidth / 2 + r.width / 2; else box.scrollTop += r.top - b.top - box.clientHeight / 2 + r.height / 2; };
     if (so) centre(sb, so, true);
     const ra = runAcc(rec);
-    document.querySelectorAll(".pacc[data-c]").forEach((e) => { const v = ra ? ra[ply][e.dataset.c] : rec.acc[e.dataset.c]; e.querySelector("b").textContent = v == null ? "–" : f1(v); });
+    document.querySelectorAll(".pacc[data-c]").forEach((e) => { const v = ra ? ra[ply][e.dataset.c] : rec.acc[e.dataset.c]; const b = e.querySelector("b"), was = parseFloat(b.textContent), now = v == null ? "–" : f1(v); if (now !== b.textContent && was && v != null) { e.classList.toggle("down", v < was); replay(e, "chg"); } roll(b, now); });
     const atStart = !V.vr && ply === 0, atEnd = V.vr ? V.vr.i === V.vr.moves.length : ply === rec.moves.length;
     $("#aPrev").disabled = atStart; $("#aNext").disabled = atEnd;
     const on = $("#moves .mv.on"), box = $("#moves");
@@ -1446,6 +1502,12 @@
       go(Math.round(((e.clientX - r.left) / r.width) * V.rec.moves.length));
     });
     $("#cPlay").onclick = () => togglePlay();
+    // the game on the analysis board, to try out other moves; closing it leads back to this review
+    const onBoard = async () => {
+      stopPlay(); document.body.classList.remove("sheet-open"); await TRAINING.load();
+      TRAINING.openBoard(`${V.ply}${V.flipped ? "b" : "w"}/${V.rec.moves.map((m) => m.from + m.to + (m.promotion || "")).join("-")}/${FGRCore.packInfo(FGRCore.gameInfo(V.rec.headers || {}, V.rec.acc))}`, () => {});
+    };
+    ["#cBoard", "#sBoard"].forEach((id) => { const b = $(id); if (b) b.onclick = onBoard; });
     if ($("#cKey")) $("#cKey").onclick = () => { stopPlay(); nextKey(); };
     // options sheet on phones: play, start, end (the sheet closes so the board can be seen)
     const sheetDo = (f) => () => { document.body.classList.remove("sheet-open"); f(); };

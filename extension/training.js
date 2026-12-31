@@ -8,7 +8,7 @@
 //   background  analyses more of the user's games while they train:
 //               { pending() -> number, next(onProgress(p, label), isCancelled) -> Promise<{ label } | null>, stop() }
 window.KBTraining = (() => {
-  const Chess = window.__Chess, BAD = ["blunder", "mistake", "miss"], SUBS = ["daily", "coach", "board", "weaknesses", "openings", "endgames"];
+  const Chess = window.__Chess, BAD = ["blunder", "mistake", "miss"], SUBS = ["start", "daily", "coach", "board", "weaknesses", "openings", "endgames"];
   const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const $ = (s, r = document) => r.querySelector(s);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -74,7 +74,7 @@ window.KBTraining = (() => {
       return { cur, best, today: has(at(0)), last: Array.from({ length: 14 }, (_, i) => has(at(13 - i))) };
     }
     const nDays = (n) => t(n === 1 ? "{n} day" : "{n} days", { n });
-    const flame = (s) => `<span class="trn-flame${s.today ? " on" : ""}" aria-hidden="true">🔥</span>`;
+    const flame = (s) => `<span class="trn-flame${s.today ? " on" : ""}" aria-hidden="true">${KBIcon("flame", 26)}</span>`;
     const dots = (s) => `<div class="trn-dots" aria-hidden="true">${s.last.map((on, i) => `<i class="${on ? "on" : ""}${i === 13 ? " now" : ""}"></i>`).join("")}</div>`;
     function record(job, first) {
       const today = dayKey(new Date()), before = streak().cur, d = (P.days[today] = P.days[today] || { done: 0, first: 0 });
@@ -111,16 +111,30 @@ window.KBTraining = (() => {
     const sideText = (c) => t(c === "w" ? "White to move" : "Black to move");
 
     // ---------- Pages ----------
-    let sub = "daily", sort = "loss", shown = 24;
+    let sub = "start", sort = "loss", shown = 24;
     const SUB = { daily: "Daily puzzle", coach: "Coach", board: "Analysis board", weaknesses: "Weaknesses", openings: "Openings", endgames: "Endgames" };
     function view(want) {
-      if (SUBS.includes(want)) sub = want;
+      sub = SUBS.includes(want) ? want : "start"; // no page named: the overview of all exercises
       const s = streak();
       return `<div class="trn">
         <div class="trn-streak">${flame(s)}<div><b>${s.cur ? t("{n} in a row", { n: nDays(s.cur) }) : t("No streak yet")}</b>
           <span>${s.today ? t("Trained today.") : s.cur ? t("Train today to keep your streak.") : t("Finish any exercise to start one.")} ${s.best > 1 ? t("Best: {n}", { n: nDays(s.best) }) : ""}</span></div>${dots(s)}</div>
-        <div class="trn-tabs" role="tablist">${SUBS.map((k) => `<button role="tab" aria-selected="${k === sub}" class="${k === sub ? "on" : ""}" data-sub="${k}">${t(SUB[k])}</button>`).join("")}</div>
-        <div class="trn-page">${{ daily: pageDaily, coach: pageCoach, board: pageBoard, weaknesses: pageWeak, openings: pageOpenings, endgames: pageEndgames }[sub]()}</div></div>`;
+        ${sub === "start" ? "" : `<div class="trn-head"><button class="trn-btn trn-back" data-sub="start">${KBIcon("prev", 18)}${t("All exercises")}</button>${["coach", "board"].includes(sub) ? "" : `<h2>${t(SUB[sub])}</h2>`}</div>`}
+        <div class="trn-page">${{ start: pageStart, daily: pageDaily, coach: pageCoach, board: pageBoard, weaknesses: pageWeak, openings: pageOpenings, endgames: pageEndgames }[sub]()}</div></div>`;
+    }
+    // everything Training offers, each with what it is and how far you are
+    function pageStart() {
+      const L = mistakes(), open = L.filter((m) => !P.solved[keyOf(m)]).length, saved = boardSaved();
+      const learnt = (p) => Object.keys(P.lessons).filter((k) => k.startsWith(p)).length;
+      const tile = (k, icon, about, state, hot) => `<button class="trn-tilebtn${hot ? " hot" : ""}" data-sub="${k}"><span class="trn-ticon">${KBIcon(icon, 24)}</span><span class="trn-ttext"><b>${t(SUB[k])}</b><span>${about}</span><em>${state}</em></span></button>`;
+      return `<div class="trn-start">
+        ${tile("daily", "daily", t("One position a day, the same for everyone."), dailyDone() ? t("Solved today") : t("Not solved yet"), !dailyDone())}
+        ${tile("weaknesses", "target", t("Find the better move in your own games."), L.length ? (open ? t("{n} open", { n: open }) : t("All solved")) : t("Appears once games are analysed"), open > 0)}
+        ${tile("coach", "coach", t("A whole game at your strength, with comments on every move."), coachCfg().mode === "adapt" ? t("Adapts to you") : t("Elo {n}", { n: startElo(coachCfg()) }))}
+        ${tile("board", "board", t("Move both sides and see evaluation and best move live."), saved ? t("Continue where you left off") : t("Empty board, PGN or FEN"))}
+        ${tile("openings", "book", t("Learn the first moves, then play them from memory."), t("{a} of {b} learned", { a: learnt("op:"), b: KBLessons.openings.length }))}
+        ${tile("endgames", "flag", t("Win or hold important endings against the engine."), t("{a} of {b} learned", { a: learnt("eg:"), b: KBLessons.endgames.length }))}
+      </div>`;
     }
     function pageDaily() {
       const j = dailyJob(), done = dailyDone();
@@ -140,7 +154,7 @@ window.KBTraining = (() => {
         <div><h2>${t("Play against the coach")}</h2>
           <p>${t("A whole game against the computer at the strength you choose. The coach comments on every move, you can take back moves as often as you like, and after a bad one the coach sometimes asks whether you want to.")}</p>
           <div class="trn-field"><span>${t("Your colour")}</span>${seg("color", [["w", t("White")], ["r", t("Random")], ["b", t("Black")]])}</div>
-          <div class="trn-field"><span>${t("Strength")}</span>${seg("mode", [["me", me ? t("Your rating ({n})", { n: me }) : t("Your rating")], ["adapt", t("Adaptive")], ["fixed", t("Choose")]])}</div>
+          <div class="trn-field"><span>${t("Strength")}</span>${seg("mode", [["me", me ? t("Your rating ({n})", { n: me }) : t("Your rating")], ["adapt", t("Adaptive")], ["fixed", t("Choose")], ...(nemesis() ? [["nemesis", t("Arch nemesis")]] : [])])}</div>
           <div class="trn-field" data-elo ${c.mode === "fixed" ? "" : "hidden"}><span>${t("Elo")}</span><div class="trn-elo"><input type="range" min="${ELO_MIN}" max="${ELO_MAX}" step="50" value="${c.elo}" aria-label="${t("Elo")}"><b>${c.elo}</b></div></div>
           <p class="trn-small" data-modehint>${modeHint(c)}</p>
           ${canMaia() ? `<div class="trn-field"><span>${t("Engine")}</span>${seg("engine", [["maia", t("Maia (human-like)")], ["sf", "Stockfish"]])}</div>
@@ -149,8 +163,10 @@ window.KBTraining = (() => {
           <button class="trn-btn primary" data-coach>${t("Start game")}</button></div></div>`;
     }
     function modeHint(c) {
+      const foe = c.mode === "nemesis" && nemesis();
+      if (foe) return t("{name} has beaten you more often than anyone else: {lost} losses, {won} wins in {n} games. The coach takes over and plays at {elo}.", { name: foe.name, lost: foe.lost, won: foe.won, n: foe.n, elo: startElo(c) });
       if (c.mode === "adapt") return t("Starts at {elo}. Good moves make the coach stronger, mistakes make it weaker; the level is kept for the next game.", { elo: startElo(c) });
-      if (c.mode === "me") return myRating() ? t("The coach plays at your current chess.com rating.") : t("No rating known yet: load your games first. Until then the coach plays at 1200.");
+      if (c.mode === "me" || c.mode === "nemesis") return myRating() ? t("The coach plays at your current chess.com rating.") : t("No rating known yet: load your games first. Until then the coach plays at 1200.");
       return t("The coach plays at the Elo you set.");
     }
     function bindCoach(root) {
@@ -276,7 +292,7 @@ window.KBTraining = (() => {
 
     const openDaily = (n = 0) => { sub = "daily"; start([dailyJob(ago(n))], 0, t("Daily puzzle")); };
     function openMistakes() { sub = "weaknesses"; const L = mistakes(), open = L.filter((m) => !P.solved[keyOf(m)]); start((open.length ? open : L).map(mistakeJob), 0, t("Weaknesses")); }
-    function openMistake(key) { sub = "weaknesses"; const L = sorted(mistakes()), i = L.findIndex((m) => keyOf(m) === key); if (i >= 0) start(L.map(mistakeJob), i, t("Weaknesses")); }
+    function openMistake(key) { sub = "weaknesses"; const L = sorted(mistakes()), i = L.findIndex((m) => keyOf(m) === key); if (i >= 0) start(L.map(mistakeJob), i, t("Weaknesses")); return i >= 0; }
     // Small tile for the overview / home page; the button gets [data-daily-tile]
     function dailyTile() {
       const j = dailyJob(), s = streak(), done = dailyDone();
@@ -293,7 +309,7 @@ window.KBTraining = (() => {
       const d = document.createElement("div");
       d.id = "trfull"; d.className = "trn trn-full"; d.hidden = true;
       d.innerHTML = `<header class="trn-bar"><button class="trn-btn" id="trBack"></button><b id="trHead"></b><span class="trn-barend"><span id="trStreak"></span><button class="trn-btn icon" id="trSnd"></button></span></header>
-        <div class="trn-stage"><div class="trn-left"><div class="trn-player" id="trTop"></div><div class="trn-eval" id="trEval" hidden><i></i></div><div id="trBoard"></div><div class="trn-player" id="trBot"></div></div>
+        <div class="trn-stage"><div class="trn-left"><div class="trn-player" id="trTop"></div><div class="trn-eval" id="trEval" hidden><i></i><b class="w"></b><b class="b"></b></div><div id="trBoard"></div><div class="trn-player" id="trBot"></div></div>
         <aside class="trn-side"><div class="trn-task" id="trTask"></div><div class="trn-steps" id="trSteps"></div><div id="trRes" class="trn-res" aria-live="polite"></div>
           <div class="trn-btns" id="trBtns"></div><div class="trn-help" id="trHelp"></div></aside></div>`;
       document.body.appendChild(d);
@@ -302,18 +318,19 @@ window.KBTraining = (() => {
       document.addEventListener("keydown", (e) => {
         if (!T || e.ctrlKey || e.metaKey || e.altKey) return;
         const k = e.key.toLowerCase(), hit = (id) => { const b = $(id); if (b) { e.preventDefault(); b.click(); } };
-        if (k === "escape") close(); else if (k === "h") hit("#trHint"); else if (k === "r") { hit("#trRetry"); hit("#trLook"); } else if (k === "n") hit("#trNext"); else if (k === "arrowleft") hit("#trUndo"); else if (k === "arrowright") hit("#trFwd"); else if (k === "f") hit("#trFlip");
+        if (k === "escape") close(); else if (k === "h") hit("#trHint"); else if (k === "r") { hit("#trRetry"); hit("#trLook"); } else if (k === "n") hit("#trNext"); else if (k === "arrowleft") hit("#trUndo"); else if (k === "arrowright") hit("#trFwd"); else if (k === "home") hit("#trFirst"); else if (k === "end") hit("#trLast"); else if (k === "f") hit("#trFlip");
       });
     }
-    const soundBtn = () => { const b = $("#trSnd"); b.textContent = KBBoard.soundOn() ? "🔊" : "🔇"; b.title = KBBoard.soundOn() ? t("Sound on") : t("Sound off"); b.setAttribute("aria-label", b.title); };
+    const soundBtn = () => { const b = $("#trSnd"); b.innerHTML = KBIcon(KBBoard.soundOn() ? "sound" : "mute", 20); b.title = KBBoard.soundOn() ? t("Sound on") : t("Sound off"); b.setAttribute("aria-label", b.title); };
     function start(jobs, i, head) {
       if (!jobs.length) return;
       dom();
       T = { jobs, i };
-      ["#trTask", "#trRes", "#trBtns"].forEach((x) => delete $(x).dataset.html);
+      ["#trTask", "#trRes", "#trBtns", "#trTop", "#trBot"].forEach((x) => delete $(x).dataset.html);
       $("#trfull").hidden = false; document.body.classList.add("trn-open");
-      $("#trBack").textContent = "← " + t("Training"); $("#trHead").textContent = head;
-      $("#trHelp").textContent = T.jobs[0].type === "board" ? t("Right-click and drag draws arrows, right-click a square marks it. Keys: ← → through the moves, F flip.") : T.jobs[0].type === "coach" ? t("Right-click and drag draws arrows, right-click a square marks it. Key: H hint.") : t("Right-click and drag draws arrows, right-click a square marks it. Keys: H hint, R retry, N next, ← back.");
+      $("#trBack").innerHTML = KBIcon("back", 20) + t(after ? "Back" : "Training"); $("#trHead").textContent = head;
+      const help = T.jobs[0].type === "board" ? t("Right-click and drag draws arrows, right-click a square marks it. Keys: ← → through the moves, F flip.") : T.jobs[0].type === "coach" ? t("Right-click and drag draws arrows, right-click a square marks it. Key: H hint.") : t("Right-click and drag draws arrows, right-click a square marks it. Keys: H hint, R retry, N next, ← back.");
+      $("#trHelp").innerHTML = esc(help).replace(/←|→/g, (x) => `<kbd>${KBIcon(x === "←" ? "back" : "fwd", 13)}</kbd>`);
       soundBtn();
       if (board) board.destroy();
       board = KBBoard.create($("#trBoard"), {
@@ -327,25 +344,33 @@ window.KBTraining = (() => {
     }
     function close(silent) {
       if (!T) return;
-      T = null; $("#trfull").hidden = true; document.body.classList.remove("trn-open");
+      T = null; combo = 0; $("#trfull").hidden = true; document.body.classList.remove("trn-open");
       if (board) { board.destroy(); board = null; }
       if (engineP) { engineP.then((e) => e.close()).catch(() => {}); engineP = null; }
-      if (silent !== true) env.go(sub);
+      const then = after; after = null;
+      if (silent !== true) (then || (() => env.go(sub)))();
     }
     // `run` changes with every position that is loaded: anything async checks it before touching the board
     let run = 0;
     const alive = (id) => !!T && run === id;
     const play = (mv, animate = true) => { board.applyMove(mv, animate); KBBoard.sound(KBBoard.sndFor(mv, T.ch.inCheck())); };
 
-    const paintStreak = () => { const s = streak(); $("#trStreak").innerHTML = `${flame(s)} ${nDays(s.cur)}`; };
-    const mark = (e, fx = true) => { const c = CLS[e.cls]; board.setBadge(e.mv.to, c.sym, c.col); if (fx) board.celebrate(e.mv.to, e.cls, c.col); };
+    const paintStreak = () => { const s = streak(); $("#trStreak").innerHTML = `${combo >= 2 ? `<b class="trn-combo" title="${t("Right answers in a row")}">×${combo}</b> ` : ""}${flame(s)} ${nDays(s.cur)}`; };
+    const STRONG = ["best", "excellent", "brilliant", "great"];
+    // good answers in a row, over all exercises since the trainer was opened: the tones climb with it
+    let combo = 0;
+    const strongRun = () => {
+      const L = T.a && T.job.type === "board" ? T.a.cls.slice(0, T.a.i).filter((_, i) => (T.a.i - 1 - i) % 2 === 0) : T.log.map((e) => e.cls);
+      let n = 0; for (let i = L.length - 1; i >= 0; i--) { if (STRONG.includes(L[i])) n++; else if (!["book", "good"].includes(L[i])) break; } return n;
+    };
+    const mark = (e, fx = true) => { const c = CLS[e.cls]; board.setBadge(e.mv.to, c.sym, c.col); if (fx) board.celebrate(e.mv.to, e.cls, c.col, { run: strongRun(), quiet: !["coach", "board"].includes(T.job.type) }); }; // elsewhere "correct" and "wrong" already sound
     const isWeak = (e) => BAD.includes(e.cls) || e.cls === "inaccuracy";
     async function loadJob() {
       const job = T.jobs[T.i], id = ++run;
       Object.assign(T, { job, ch: new Chess(job.fen), lastReply: "", state: "intro", fails: 0, hints: 0, log: [], fail: null, offer: null, note: "", ply: 0, own: 0 });
       T.max = job.type === "puzzle" ? job.moves.length >> 1 : job.type === "opening" ? job.o.moves.filter(Array.isArray).length : job.type === "mistake" ? 3 : 0;
       board.setFlipped(job.side === "b"); board.setPosition(job.fen); board.clearMarks();
-      const who = (el, name, side) => { $(el).innerHTML = `<span class="trn-pc ${side}"></span><b>${esc(name)}</b>`; };
+      const who = (el, name, side) => { delete $(el).dataset.html; $(el).innerHTML = `<span class="trn-pc ${side}"></span><b>${esc(name)}</b>`; };
       who("#trTop", job.m ? job.m.opp || "?" : t("Opponent"), job.side === "w" ? "b" : "w"); who("#trBot", env.user() || t("You"), job.side);
       paintStreak();
       $("#trfull").dataset.type = job.type; $("#trEval").hidden = job.type !== "board";
@@ -411,9 +436,9 @@ window.KBTraining = (() => {
       }
       if (job.type === "coach") coachMove(id, e); else if (job.type === "mistake") mistakeMove(id, e); else endgameMove(id, e);
     }
-    function good(e, text) { e.ok = true; e.text = text; T.log.push(e); mark(e); }
+    function good(e, text) { e.ok = true; e.text = text; T.log.push(e); combo++; mark(e); paintStreak(); }
     function wrong(e, text, line) {
-      T.fails++; T.state = "fail"; T.fail = { ...e, text, line: lineOf(line), shown: [] };
+      T.fails++; T.state = "fail"; T.fail = { ...e, text, line: lineOf(line), shown: [] }; combo = 0; paintStreak();
       mark(e); KBBoard.sound("wrong"); panel();
       showLine(T.fail);
     }
@@ -458,8 +483,10 @@ window.KBTraining = (() => {
       T.lastReply = sayFull(mv); play(mv); return true;
     }
     function finish() {
-      T.state = "solved"; KBBoard.sound("done");
-      record(T.job, T.fails === 0 && T.hints === 0);
+      const clean = T.fails === 0 && T.hints === 0;
+      T.state = "solved"; KBBoard.sound(clean ? "win" : "done"); if (clean) board.confetti();
+      if (T.ch.isCheckmate()) board.showMate(T.ch.fen());
+      record(T.job, clean);
       paintStreak();
       panel();
     }
@@ -488,7 +515,7 @@ window.KBTraining = (() => {
     async function accept(id, e) {
       good(e, whyMove(e.fen, e.uci, e.uci === e.before[0].uci ? e.before[0] : null));
       if (e.over || T.log.length >= T.max || e.win >= 0.93) return finish();
-      if (T.state !== "better") KBBoard.sound("correct");
+      if (T.state !== "better") KBBoard.sound("correct", combo);
       T.offer = null;
       if (await opponent(id, e.after[0].uci)) { if (T.ch.isGameOver()) finish(); else ready(); }
     }
@@ -519,7 +546,7 @@ window.KBTraining = (() => {
       if (e.uci === want || ch.isCheckmate()) {
         e.cls = "best"; good(e, whyMove(e.fen, e.uci)); T.ply++;
         if (ch.isCheckmate() || T.ply >= job.moves.length) return finish();
-        KBBoard.sound("correct");
+        KBBoard.sound("correct", combo);
         if (await opponent(id, job.moves[T.ply])) { T.ply++; ready(); }
         return;
       }
@@ -556,7 +583,7 @@ window.KBTraining = (() => {
       const { job } = T;
       if (e.uci !== uciOf(T.next)) { e.cls = "inaccuracy"; e.best = uciOf(T.next); return wrong(e, t("Not part of this line. Here you play {m}.", { m: sayFull(T.next) })); }
       e.cls = "book"; good(e, T.note); T.ply++;
-      if (job.recall) KBBoard.sound("correct");
+      if (job.recall) KBBoard.sound("correct", combo);
       panel(); openingStep(id);
     }
 
@@ -599,12 +626,23 @@ window.KBTraining = (() => {
       Object.keys(d).forEach((k) => { if (P.coach[k] === undefined) P.coach[k] = d[k]; });
       return P.coach;
     }
-    const startElo = (c) => clampElo(c.mode === "fixed" ? c.elo : c.mode === "adapt" ? c.adapt || myRating() || 1200 : myRating() || 1200);
-    const coachJob = () => { const c = coachCfg(), side = c.color === "r" ? (Math.random() < 0.5 ? "w" : "b") : c.color; return { type: "coach", key: "coach", side, fen: startFen, mode: c.mode, elo: startElo(c), engine: c.engine }; };
+    // The player you lost to most often (from the game history), for "Arch nemesis": the same strength under the same name
+    function nemesis() {
+      const by = {};
+      (env.games ? env.games() : []).forEach((g) => {
+        if (!g.opp || (g.r && g.r !== "chess")) return;
+        const e = (by[g.opp.toLowerCase()] ||= { name: g.opp, lost: 0, won: 0, n: 0, elo: 0, t: 0 });
+        e.n++; if (g.res === "l") e.lost++; if (g.res === "w") e.won++;
+        if (g.t >= e.t) { e.t = g.t; e.elo = +g.oR || e.elo; }
+      });
+      return Object.values(by).filter((e) => e.lost).sort((a, b) => b.lost - a.lost || a.won - b.won || b.t - a.t)[0] || null;
+    }
+    const startElo = (c) => (c.mode === "nemesis" && nemesis() ? clampElo(nemesis().elo || myRating() || 1200) : clampElo(c.mode === "fixed" ? c.elo : c.mode === "adapt" ? c.adapt || myRating() || 1200 : myRating() || 1200));
+    const coachJob = () => { const c = coachCfg(), side = c.color === "r" ? (Math.random() < 0.5 ? "w" : "b") : c.color; return { type: "coach", key: "coach", foe: c.mode === "nemesis" && nemesis() ? nemesis().name : "", side, fen: startFen, mode: c.mode, elo: startElo(c), engine: c.engine }; };
     // Maia needs its scripts on the page; the extension's dashboard and the web app both have them
     const canMaia = () => !!(window.KBMaia && window.KBEngines && KBEngines.MODELS && KBEngines.MODELS.maia);
     async function maiaOk() { try { return canMaia() && (await KBEngines.installed("maia")); } catch { return false; } }
-    const coachName = () => `${t("Coach")} (${T.c.elo})`;
+    const coachName = () => `${T.job.foe || t("Coach")} (${T.c.elo})`;
     const coachWho = () => { $("#trTop").innerHTML = `<span class="trn-pc ${T.job.side === "w" ? "b" : "w"}"></span><b>${esc(coachName())}</b>`; };
     const sayC = (text, extra) => { T.c.chat.push({ text, ...extra }); };
     async function coachStart(id) {
@@ -613,7 +651,7 @@ window.KBTraining = (() => {
       panel(); T.c.maia = job.engine !== "sf" && (await maiaOk());
       if (!alive(id)) return;
       coachWho();
-      sayC(t("Hi! I play at about {elo} today.", { elo: T.c.elo }) + " " + (T.c.mode === "adapt" ? t("I get stronger when you play well and weaker after mistakes.") + " " : "") + t("You can take back moves as often as you like."));
+      sayC((job.foe ? t("Time for revenge: I stand in for {name} and play at about {elo}.", { name: job.foe, elo: T.c.elo }) : t("Hi! I play at about {elo} today.", { elo: T.c.elo })) + " " + (T.c.mode === "adapt" ? t("I get stronger when you play well and weaker after mistakes.") + " " : "") + t("You can take back moves as often as you like."));
       if (job.side === "b") return coachReply(id);
       ready();
     }
@@ -707,9 +745,9 @@ window.KBTraining = (() => {
       const res = resigned ? "loss" : ch.isCheckmate() ? (ch.turn() === job.side ? "loss" : "win") : "draw";
       const why = resigned ? t("You resigned.") : ch.isCheckmate() ? t("Checkmate.") : ch.isStalemate() ? t("Stalemate.") : ch.isInsufficientMaterial() ? t("Not enough material to mate.") : ch.isThreefoldRepetition() ? t("The same position came up three times.") : t("Fifty moves without a capture or pawn move.");
       C.over = { res, why };
-      if (!resigned && ch.isCheckmate()) setTimeout(() => board.showMate && board.showMate(ch.fen()), 220); // after the last move has landed
+      if (!resigned && ch.isCheckmate()) board.showMate(ch.fen());
       adapt(res === "win" ? 50 : res === "loss" ? -50 : 0);
-      sayC(`${why} ${res === "win" ? t("Well played, you win!") : res === "loss" ? t("I win this time. Shall we play again?") : t("The game is a draw.")}`);
+      sayC(`${why} ${res === "win" ? (job.foe ? t("Revenge! {name} is beaten.", { name: job.foe }) : t("Well played, you win!")) : res === "loss" ? t("I win this time. Shall we play again?") : t("The game is a draw.")}`);
       // your mistakes and blunders become exercises under "Weaknesses", like those from your analysed games
       const bad = T.log.filter((e) => e.ok && e.before && BAD.includes(e.cls));
       if (bad.length) {
@@ -718,7 +756,7 @@ window.KBTraining = (() => {
         env.storage.set(P);
         sayC(t(bad.length === 1 ? "Your mistake is now an exercise under Weaknesses." : "Your {n} mistakes are now exercises under Weaknesses.", { n: bad.length }));
       }
-      T.state = "over"; KBBoard.sound("done");
+      T.state = "over"; KBBoard.sound(res === "win" ? "win" : "done"); if (res === "win") board.confetti();
       if (C.moves >= 5) { record(job, res === "win"); paintStreak(); }
       panel();
     }
@@ -759,10 +797,10 @@ window.KBTraining = (() => {
     }
     function coachTask() {
       const C = T.c; if (!C) return "";
-      const mode = C.mode === "adapt" ? t("Adaptive") : C.mode === "me" ? t("Like your rating") : t("Fixed");
+      const mode = C.mode === "adapt" ? t("Adaptive") : C.mode === "nemesis" ? t("Arch nemesis") : C.mode === "me" ? t("Like your rating") : t("Fixed");
       if (T.state === "review") return `<h2>${t("Review the game")}</h2><p>${t("Your moves against the coach, the weaker ones with the better move.")}</p>`;
       return `<h2>${C.over ? (C.over.res === "win" ? t("You won") : C.over.res === "loss" ? t("You lost") : t("Draw")) : t("Game against the coach")}</h2>
-        <p>${t("Coach")} ${C.elo} · ${esc(mode)} · ${C.maia ? t("plays like a human (Maia)") : "Stockfish"}</p>
+        <p>${esc(T.job.foe || t("Coach"))} ${C.elo} · ${esc(mode)} · ${C.maia ? t("plays like a human (Maia)") : "Stockfish"}</p>
         ${C.over ? `<p class="trn-tally">${RES_ORDER.filter((k) => C.n[k]).map((k) => `<span>${badge(k)} ${C.n[k]}</span>`).join("")}</p>` : ""}`;
     }
     const chatHtml = () => `<div class="trn-chat">${T.c.chat.map((m) => `<div class="trn-msg${m.undone ? " undone" : ""}"><span class="trn-av" aria-hidden="true">♞</span><div>${m.cls ? `<p class="trn-mv">${badge(m.cls)}<b>${esc(m.title)}</b></p>` : ""}<p>${esc(m.text)}</p></div></div>`).join("")}</div>`;
@@ -774,14 +812,15 @@ window.KBTraining = (() => {
 
     // ----- analysis board: both sides are yours, every position is evaluated while you play -----
     // T.a = { fens, moves, pos, cls (per move), i: shown ply, game: a pasted game, saved: that game while you are in your own line }
-    const SAVED = "kb-board"; // the last board, on this device
-    const boardJob = (x = {}) => ({ type: "board", key: "board", side: x.flip ? "b" : "w", fen: x.fen || startFen, moves: x.moves || [], i: x.i, game: !!x.game, best: x.best !== false });
+    const cleanInfo = (o) => (o && typeof o === "object" ? Object.fromEntries(["w", "b", "wr", "br", "r", "d", "tc", "end", "aw", "ab"].filter((k) => typeof o[k] === "string").map((k) => [k, o[k].slice(0, 80)])) : null);
+    const SAVED = "kb-board-game"; // the last board, on this device
+    const boardJob = (x = {}) => ({ type: "board", key: "board", side: x.flip ? "b" : "w", fen: x.fen || startFen, moves: x.moves || [], i: x.i, game: !!x.game, best: x.best !== false, info: cleanInfo(x.info) });
     function boardSaved() {
       try { const x = JSON.parse(localStorage.getItem(SAVED)); if (!x || !x.moves.length && x.fen === startFen) return null; const g = new Chess(x.fen); x.moves.forEach((u) => g.move(asMove(u))); return { ...x, end: g.fen() }; } catch { return null; }
     }
     function boardSave() {
       const A = T.a, S = A.saved || A; // a pasted game stays whole while you try something else
-      try { localStorage.setItem(SAVED, JSON.stringify({ fen: S.fens[0], moves: S.moves.map(uciOf), i: A.saved ? A.saved.i : A.i, game: A.game, flip: board.flipped, best: A.best })); } catch { /* storage full or blocked: not kept */ }
+      try { localStorage.setItem(SAVED, JSON.stringify({ fen: S.fens[0], moves: S.moves.map(uciOf), i: A.saved ? A.saved.i : A.i, game: A.game, flip: board.flipped, best: A.best, info: T.job.info })); } catch { /* storage full or blocked: not kept */ }
     }
     // a FEN, a PGN or just moves ("1. e4 e5"); null if it is none of them
     function boardParse(text) {
@@ -790,7 +829,7 @@ window.KBTraining = (() => {
         if (/^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}\s/.test(s)) return { fen: new Chess(s).fen(), moves: [] };
         const g = new Chess(); g.loadPgn(s);
         const L = g.history({ verbose: true });
-        return L.length ? { fen: L[0].before, moves: L.map(uciOf), i: 0, game: true } : null;
+        return L.length ? { fen: L[0].before, moves: L.map(uciOf), i: 0, game: true, info: FGRCore.gameInfo(g.getHeaders()) } : null;
       } catch { return null; }
     }
     function pageBoard() {
@@ -801,6 +840,15 @@ window.KBTraining = (() => {
           <div class="trn-btns">${s ? `<button class="trn-btn primary" data-board="go">${t("Continue")}</button>` : ""}<button class="trn-btn${s ? "" : " primary"}" data-board="new">${t("New board")}</button></div>
           <label class="trn-paste"><span>${t("Replay a game or start from a position")}</span><textarea rows="3" spellcheck="false" placeholder="${t("Paste a PGN, moves or a FEN")}"></textarea></label>
           <button class="trn-btn" data-board="paste">${t("Open on the board")}</button></div></div>`;
+    }
+    // from a review (panel on chess.com, phone app, dashboard): "<ply><w|b>/<moves joined by ->/<who played, FGRCore.packInfo>"; false if it is no legal line
+    let after = null; // where closing the board leads, instead of the training page
+    function openBoard(spec, then) {
+      const [, i, side, list, about] = /^(\d{1,4})([wb])\/([a-h1-8qrbn-]*)(?:\/([\w-]*))?$/.exec(spec) || []; if (!side) return false;
+      const moves = list ? list.split("-") : [], g = new Chess();
+      try { moves.forEach((u) => g.move(asMove(u))); } catch { return false; }
+      let info = null; try { if (about) info = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(about.replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)))); } catch { /* the board works without it */ }
+      sub = "board"; after = then || null; start([boardJob({ moves, i: +i, flip: side === "b", game: moves.length > 0, info })], 0, t("Analysis board")); return true;
     }
     function bindBoard(root) {
       root.querySelectorAll("[data-board]").forEach((b) => (b.onclick = () => {
@@ -876,6 +924,19 @@ window.KBTraining = (() => {
       finally { A.busy = false; }
     }
     const put = (el, html) => { if (el.dataset.html === html) return false; el.innerHTML = html; el.dataset.html = html; return true; }; // unchanged buttons stay: a click must not lose its target
+    // the two sides above and below the board, with what is known about the game
+    const PT = { "1-0": ["1", "0"], "0-1": ["0", "1"], "1/2-1/2": ["½", "½"] };
+    function boardSides() {
+      const I = T.job.info || {}, pts = PT[I.r];
+      const row = (s) => `<span class="trn-pc ${s}"></span><b>${esc(I[s] || t(s === "w" ? "White" : "Black"))}</b>${I[s + "r"] ? `<span class="trn-rt">${esc(I[s + "r"])}</span>` : ""}<span class="trn-pend">${I["a" + s] ? `${t("Accuracy")} <b>${esc((+I["a" + s] || 0).toFixed(1))}</b>` : ""}${pts ? `<b class="trn-pt${pts[+(s === "b")] === "1" ? " won" : ""}">${pts[+(s === "b")]}</b>` : ""}</span>`;
+      put($("#trTop"), row(board.flipped ? "w" : "b")); put($("#trBot"), row(board.flipped ? "b" : "w"));
+    }
+    function boardAbout() {
+      const I = T.job.info; if (!I) return "";
+      const m = /^(\d+)(?:\+(\d+))?$/.exec(I.tc || ""), d = Date.parse((I.d || "").replace(/\./g, "-"));
+      const L = [Number.isNaN(d) ? "" : new Date(d).toLocaleDateString(KB_I18N.locale(), { dateStyle: "medium" }), m ? `${+(m[1] / 60).toFixed(1)}+${m[2] || 0}` : /^1\/\d+$/.test(I.tc || "") ? t("Daily") : "", I.end || ""].filter(Boolean);
+      return L.length ? `<p class="trn-game">${esc(L.join(" · "))}</p>` : "";
+    }
     function boardPanel() {
       const A = T.a; if (!A) return;
       const fen = A.fens[A.i], p = A.pos[A.i], sign = fen.split(" ")[1] === "w" ? 1 : -1, line = p && p.lines[0], mv = A.moves[A.i - 1], c = A.cls[A.i - 1];
@@ -883,8 +944,11 @@ window.KBTraining = (() => {
       if (p) { const w = p.terminal ? (p.mate ? 0 : 0.5) : winOf(line); A.w = sign > 0 ? w : 1 - w; }
       const ev = p && p.terminal ? (p.mate ? t("Checkmate") : t("Stalemate")) : line ? evS(line, sign) : "…";
       $("#trEval i").style.width = ((A.w ?? 0.5) * 100).toFixed(1) + "%"; $("#trEval").classList.toggle("flipped", board.flipped);
+      const pw = Math.round((A.w ?? 0.5) * 100), [bw, bb] = document.querySelectorAll("#trEval b"); // each side's chance to win, at its own end of the bar
+      bw.textContent = pw + " %"; bb.textContent = 100 - pw + " %"; bw.classList.toggle("out", pw < 14); bb.classList.toggle("out", pw > 86);
+      boardSides();
       const name = window.KBOpenings && KBOpenings.find(A.fens.slice(0, A.i + 1));
-      let h = `<div class="trn-ev"><b>${ev}</b><span>${esc(name ? name.name : sideText(sign > 0 ? "w" : "b"))}</span></div>`;
+      let h = `${boardAbout()}<div class="trn-ev"><b>${ev}</b><span>${esc(name ? name.name : sideText(sign > 0 ? "w" : "b"))}</span></div>`;
       if (mv) {
         const b = A.pos[A.i - 1] && A.pos[A.i - 1].lines[0], bm = b && c && !["best", "book", "brilliant", "great"].includes(c) && b.uci !== uciOf(mv) && tryMove(A.fens[A.i - 1], b.uci);
         h += `<p class="trn-played">${c ? badge(c) : ""}<span>${esc(sayFull(mv))}</span></p><p>${c ? esc(CLS[c].name) + (bm && bm.mv ? ". " + t("{m} was better.", { m: esc(sayFull(bm.mv)) }) : "") : t("Checking your move …")}</p>`;
@@ -908,11 +972,11 @@ window.KBTraining = (() => {
       }
       const btn = (id, label, title, off2) => `<button class="trn-btn" id="${id}"${title ? ` title="${title}" aria-label="${title}"` : ""}${off2 ? " disabled" : ""}>${label}</button>`;
       const B = A.ask ? ["q", "r", "b", "n"].map((x) => `<button class="trn-btn" data-prom="${x}">${t(NAME[x])}</button>`).join("") + btn("trCancel", t("Cancel"))
-        : btn("trUndo", "←", t("Back"), !A.i) + btn("trFwd", "→", t("Forward"), A.i >= A.moves.length) + btn("trFlip", "⇅", t("Flip board"))
-          + `<button class="trn-btn" id="trBest" aria-pressed="${A.best}">${t("Best move")}</button>` + (A.saved ? btn("trGame", t("Back to the game")) : "") + btn("trNew", t("New board"));
+        : `<div class="trn-nav">${btn("trFirst", KBIcon("first", 22), t("To the start"), !A.i)}${btn("trUndo", KBIcon("prev", 24), t("Back"), !A.i)}${btn("trFwd", KBIcon("next", 24), t("Forward"), A.i >= A.moves.length)}${btn("trLast", KBIcon("skip", 22), t("To the end"), A.i >= A.moves.length)}</div>
+          <div class="trn-acts"><button class="trn-btn" id="trBest" aria-pressed="${A.best}">${KBIcon("starOn", 17)}${t("Best move")}</button>${btn("trFlip", `${KBIcon("flip", 20)}<span class="trn-long">${t("Flip")}</span>`, t("Flip board"))}${btn("trNew", `${KBIcon("plus", 18)}<span class="trn-long">${t("New")}</span>`, t("New board"))}${A.saved ? `<button class="trn-btn wide" id="trGame">${KBIcon("back", 18)}${t("Back to the game")}</button>` : ""}</div>`;
       if (!put($("#trBtns"), B)) return;
       const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
-      on("#trUndo", () => boardGo(A.i - 1)); on("#trFwd", () => boardGo(A.i + 1)); on("#trGame", boardBack); on("#trCancel", () => boardShow(null));
+      on("#trUndo", () => boardGo(A.i - 1)); on("#trFwd", () => boardGo(A.i + 1)); on("#trFirst", () => boardGo(0)); on("#trLast", () => boardGo(A.moves.length)); on("#trGame", boardBack); on("#trCancel", () => boardShow(null));
       on("#trFlip", () => { board.setFlipped(!board.flipped, true); boardSave(); panel(); });
       on("#trBest", () => { A.best = !A.best; boardDecor(false); boardSave(); panel(); });
       on("#trNew", () => { T.jobs[T.i] = boardJob({ flip: board.flipped, best: A.best }); loadJob(); });
@@ -1013,7 +1077,7 @@ window.KBTraining = (() => {
           if (!job.recall) h += `<div class="trn-note"><b>${esc(sayFull(T.next))}</b><p>${esc(T.note)}</p></div>`; else say1(t("What do you play here?"));
         } else say1(T.log.length ? t("Good. Now find the next move.") : t("Move a piece to answer."));
         if (job.type !== "opening" || job.recall) btn("trHint", t("Hint"));
-        if (canBack()) btn("trUndo", "← " + t("Back"));
+        if (canBack()) btn("trUndo", KBIcon("back", 18) + t("Back"));
         if (job.type === "mistake" && !T.log.length) btn("trReplay", `<span class="trn-long">${t("Show my move again")}</span><span class="trn-short">${t("My move")}</span>`);
         if (more) btn("trNext", t("Skip"));
       } else if (state === "better") {
@@ -1031,7 +1095,7 @@ window.KBTraining = (() => {
       } else if (state === "learned") { say1(t("That is the whole line. Now try it without help.")); btn("trRecall", t("Play from memory"), true); btn("trOver", t("Once more with arrows")); }
       else if (state === "solved") {
         h += `<p class="trn-done">${T.fails || T.hints ? t("Solved.") : t("Solved without help!")}</p>`;
-        if (more) btn("trNext", t("Next"), true); btn("trDone", t("Back to training"), !more); if (canBack()) btn("trUndo", "← " + t("Back")); if (job.type === "opening" || job.type === "endgame") btn("trOver", t("Play again"));
+        if (more) btn("trNext", t("Next"), true); btn("trDone", t("Back to training"), !more); if (canBack()) btn("trUndo", KBIcon("back", 18) + t("Back")); if (job.type === "opening" || job.type === "endgame") btn("trOver", t("Play again"));
       }
       $("#trRes").innerHTML = h; $("#trBtns").innerHTML = B.join("");
       const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
@@ -1041,7 +1105,7 @@ window.KBTraining = (() => {
       $("#trRes").scrollTop = last ? last.offsetTop - $("#trRes").offsetTop : 0;
     }
 
-    return { load, view, bind, dailyTile, dailyDone, openDaily, openMistake, close, isOpen: () => !!T, mistakes, keyOf, stopBackground };
+    return { load, view, bind, dailyTile, dailyDone, openDaily, openMistake, openMistakes, openBoard, solved: (key) => !!P.solved[key], close, isOpen: () => !!T, mistakes, keyOf, stopBackground };
   }
   return { create, SUBS };
 })();

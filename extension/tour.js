@@ -74,7 +74,7 @@
       const el = s.sel && document.querySelector(s.sel);
       if (visible(el)) {
         const r = el.getBoundingClientRect();
-        if (r.top < 70 || r.bottom > innerHeight - 40) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        if (r.top < 70 || r.bottom > innerHeight - 40) el.scrollIntoView({ block: "center", behavior: KBBoard.calm() ? "auto" : "smooth" });
       }
       place(); setTimeout(place, 380); // again after the scroll
       (card.querySelector(".go") || card.querySelector("button")).focus({ preventScroll: true });

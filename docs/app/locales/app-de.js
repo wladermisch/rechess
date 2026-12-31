@@ -100,4 +100,9 @@ Object.assign((window.KB_LOCALES = window.KB_LOCALES || {
   "Lichess: {name}": "Lichess: {name}",
   "One account is needed.": "Ein Konto wird gebraucht.",
   "Account & data": "Konto & Daten",
+  "Livelier board, tones for good moves, and one page for all exercises.": "Lebendigeres Brett, Töne für gute Züge und eine Seite für alle Übungen.",
+  "Opens this game on the analysis board to try out moves": "Öffnet diese Partie im Analysebrett, um Züge auszuprobieren",
+  "Won with {a} accuracy. Longest run: {n} strong moves.": "Gewonnen mit {a} Genauigkeit. Längste Serie: {n} starke Züge.",
+  "{a} accuracy. Longest run: {n} strong moves.": "{a} Genauigkeit. Längste Serie: {n} starke Züge.",
+
 });

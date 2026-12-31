@@ -223,7 +223,7 @@ KB_I18N.ready.then(() => {
     if (Date.now() - at < 60000 && location.href.includes(id)) {
       let tries = 0;
       const iv = setInterval(() => {
-        if (document.querySelector("#board-layout-sidebar") && document.querySelector(".node.main-line-ply")) {
+        if (document.querySelector("#board-layout-sidebar") && document.querySelector(".node.main-line-ply, .focus-mode-sidebar-component")) {
           clearInterval(iv);
           sessionStorage.removeItem("fgr-auto");
           window.__FGR.start(id, kind, move, true);

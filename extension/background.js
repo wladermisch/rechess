@@ -29,7 +29,8 @@ async function fetchJson(url) {
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
 }
-const openDashboard = () => chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") });
+// hash: a page inside the dashboard, such as training/mistake/123:20
+const openDashboard = (hash) => chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") + (typeof hash === "string" && /^[\w/:-]{1,6000}$/.test(hash) ? "#" + hash : "") });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || sender.id !== chrome.runtime.id) return;
@@ -37,9 +38,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "ensure-offscreen") return answer(ensureOffscreen());
   if (msg.type === "offscreen-idle") { closeOffscreen(); return; }
   if (msg.type === "fetch-json") return answer(fetchJson(msg.url));
-  if (msg.type === "open-dashboard") return answer(openDashboard().then(() => true));
+  if (msg.type === "open-dashboard") return answer(openDashboard(msg.hash).then(() => true));
 });
-chrome.action.onClicked.addListener(openDashboard);
+chrome.action.onClicked.addListener(() => openDashboard());
 // after the built-in updater replaced the files, the dashboard (closed by the reload) opens again
 chrome.runtime.onInstalled.addListener(async () => {
   const { updDone } = await chrome.storage.local.get("updDone");

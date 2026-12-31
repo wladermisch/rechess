@@ -1,6 +1,23 @@
 ﻿# Changelog
 
 ## Unreleased
+- Livelier board: pieces lift, glide and land, captured pieces are knocked off the board, checks and castling have their own motion, and the rating of a move lands together with the piece. Good moves in a row are counted and sound higher each time; a won game or a cleanly solved exercise ends with confetti. Can be turned off under Settings → Board & sound → Celebrate good moves, and is off when the system asks for reduced motion.
+- Web app review: captured material next to the names, a closing line with accuracy and longest run, and a button that opens the game on the analysis board.
+- Panel on chess.com and Lichess, new layout: a large "Next key moment" button (key N), a table of both players in which a click jumps to the move, buttons to practise a mistake or open the game on the analysis board, and a button to make the panel smaller. After a weaker move the arrow shows the better one that was missed.
+- Quick search in the dashboard (Ctrl + K): pages, settings, your games and other players in one field.
+- Training opens with one page that shows every exercise and how far you are.
+- Overview: what you can do now comes first (last game, daily puzzle, your most frequent mistake), the statistics follow. A layout you arranged yourself stays; "Reset" gives the new one.
+- Games: filters for result, mode and not analysed, the whole row opens the game, empty columns are left out, and games can be analysed from this page.
+- Analysis board: names, ratings, accuracy, result and date when it is opened from a game; the bar shows both sides' chance to win; larger buttons, also to the start and the end.
+- Coach: "Arch nemesis" plays under the name and at the rating of the player you have lost to most often.
+- Overview: widgets can be filled or see-through, all together or one by one. The row with period and mode keeps its place while customising. Widgets close up without gaps, and while customising they stand where they will stand afterwards; hidden ones wait at the bottom.
+- Player search with its own list of the players you looked at. The page of another player opens with their latest game and their games, the statistics are folded.
+- Settings: "Reduce animations", for slower devices and for a calmer view. "Check for updates" turns green when nothing newer is out.
+- Fixed: chess.com's focus view (key Z) ended the review. It now goes on there, with the panel beside the board.
+- Fixed: the analysis board overwrote the chosen pieces, board colours and sounds.
+- Fixed: with a chess.com and a Lichess account, the profiles at the end of the overview ran over the footer.
+- Fixed: the menu at the top moved sideways between pages with and without a scrollbar.
+- Calmer look: one set of icons instead of emojis, flat surfaces, a single line for news, shorter texts in the settings with fine-tuning under "Advanced".
 - Training: an analysis board. Play the moves of both sides yourself; every position is evaluated while you play, each move gets its symbol and an arrow shows the best move. A PGN, moves or a FEN can be pasted to replay a game, and trying another move keeps the game to go back to.
 - Web app: the "Account & data" tab in the settings of the phone layout is translated again.
 

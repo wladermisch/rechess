@@ -212,12 +212,12 @@ window.KBWidgets = (() => {
 
   // ---------- the overview and customising ----------
   let customizing = false, dragging = false, pending = null;
-  const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const REDUCED = () => KBBoard.calm();
   const ebar = (w, i, n) => {
     const d = MAP[w.id];
     return `<span class="grip" aria-hidden="true">⠿</span><b>${t(d.name)}</b>${w.on ? "" : `<span class="w-offtag">${t("hidden")}</span>`}
-      <span class="w-ctl">${w.on && OPTS[w.id] ? `<button class="icon" data-wopt aria-label="${t("Widget settings")}">⚙</button>` : ""}<button class="icon" data-wmove="-1" ${i === 0 ? "disabled" : ""} aria-label="${t("Move up")}">↑</button><button class="icon" data-wmove="1" ${i === n - 1 ? "disabled" : ""} aria-label="${t("Move down")}">↓</button>
-      ${w.on ? `<button class="icon" data-whide aria-label="${t("Hide")}">✕</button>` : `<button class="btn small primary" data-wshow>+ ${t("Show")}</button>`}</span>`;
+      <span class="w-ctl">${w.on && OPTS[w.id] ? `<button class="icon" data-wopt aria-label="${t("Widget settings")}">${KBIcon("gear", 17)}</button>` : ""}<button class="icon" data-wmove="-1" ${i === 0 ? "disabled" : ""} aria-label="${t("Move up")}">↑</button><button class="icon" data-wmove="1" ${i === n - 1 ? "disabled" : ""} aria-label="${t("Move down")}">↓</button>
+      ${w.on ? `<button class="icon" data-whide aria-label="${t("Hide")}">${KBIcon("close", 16)}</button>` : `<button class="btn small primary" data-wshow>+ ${t("Show")}</button>`}</span>`;
   };
   const placeholder = (id) => card(t(MAP[id].name), `<p class="muted">${t(MAP[id].desc)}</p><p class="muted">${t("Nothing to show here yet.")}</p>`);
 
@@ -246,7 +246,7 @@ window.KBWidgets = (() => {
     const flip = (change, keep) => {
       const L = slotsNow(), before = new Map(L.map((e) => [e, e.getBoundingClientRect()]));
       change();
-      if (REDUCED) return;
+      if (REDUCED()) return;
       L.forEach((e) => { if (e === keep) return; const a = before.get(e), b = e.getBoundingClientRect(), dy = a.top - b.top; if (dy) e.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" }); });
     };
     // one widget drawn again (after hiding, showing or a changed setting), nothing else moves
@@ -322,7 +322,7 @@ window.KBWidgets = (() => {
       const from = d.el.getBoundingClientRect();
       list().insertBefore(d.el, d.hole); d.hole.remove(); d.el.classList.remove("lifted"); d.el.removeAttribute("style");
       const to = d.el.getBoundingClientRect();
-      if (!REDUCED) d.el.animate([{ transform: `translateY(${from.top - to.top}px) scale(1.02)` }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(.2,.8,.2,1)" });
+      if (!REDUCED()) d.el.animate([{ transform: `translateY(${from.top - to.top}px) scale(1.02)` }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(.2,.8,.2,1)" });
       fixArrows(); saveFromPage();
       if (pending) { const f = pending; pending = null; setTimeout(f, 250); } // the app wanted to draw meanwhile (new games)
     }

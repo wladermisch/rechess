@@ -39,6 +39,7 @@
         "i18n.js",
         "locales/de.js",
         "lib/chess.global.js",
+        "icons.js",
         "core.js",
         "inpage.js",
         "content.js"
